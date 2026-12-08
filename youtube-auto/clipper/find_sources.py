@@ -39,6 +39,15 @@ DEFAULT_QUERIES = [
 ]
 
 HANGUL = re.compile(r"[가-힣]")
+# 게임/스트리머 플레이 영상(실사 아님) → 아예 제외
+GAME = re.compile(r"\b(gta|gameplay|game\s?play|minecraft|roblox|fortnite|ishowspeed|"
+                  r"speedrun|rampage|walkthrough|playthrough|nextbot)\b", re.I)
+# 이미 남이 편집한 짜집기/리액션/모음(원본 아님) → 기본 제외
+EDIT = re.compile(r"(compilation|reaction|reaction\s*video|montage|\bvs\b|best\s*of|top\s*\d{1,2}\b)", re.I)
+
+
+def classify(title: str) -> str:
+    return "edit" if EDIT.search(title) else "real"
 
 
 def _service(channel: str, api_key: str = ""):
@@ -100,7 +109,7 @@ def fetch_details(svc, ids: list[str]) -> list[dict]:
 
 
 def collect(channel: str, days: int, min_views: int, per_query: int,
-            queries: list[str], api_key: str = "") -> list[dict]:
+            queries: list[str], api_key: str = "", keep_edit: bool = False) -> list[dict]:
     svc = _service(channel, api_key)
     after = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     all_ids, seen = [], set()
@@ -113,12 +122,20 @@ def collect(channel: str, days: int, min_views: int, per_query: int,
             print(f"[검색] {q!r} → 누적 {len(all_ids)}개")
         except Exception as e:  # noqa: BLE001  (쿼터 등)
             print(f"[검색] {q!r} 실패: {e}")
-    pool, n_kor = [], 0
+    pool, n_kor, n_game, n_edit = [], 0, 0, 0
     for v in fetch_details(svc, all_ids):
         sn, st, cd = v.get("snippet", {}), v.get("statistics", {}), v.get("contentDetails", {})
         views = int(st.get("viewCount", 0) or 0)
+        title = sn.get("title", "")
         if _is_korean(sn):
             n_kor += 1
+            continue
+        if GAME.search(title):                          # 게임/스트리머 플레이 제외
+            n_game += 1
+            continue
+        kind = classify(title)
+        if kind == "edit" and not keep_edit:            # 편집본/리액션/모음 제외
+            n_edit += 1
             continue
         pub = sn.get("publishedAt", "")
         try:
@@ -141,13 +158,14 @@ def collect(channel: str, days: int, min_views: int, per_query: int,
             "published": pub,
             "velocity": round(views / age_days),
             "thumb": thumb,
+            "kind": kind,
         })
     pool.sort(key=lambda r: r["views"], reverse=True)
     rows = [r for r in pool if r["views"] >= min_views]
     rows.sort(key=lambda r: r["velocity"], reverse=True)
     # 진단: 통과 0개여도 실제 분포를 보여줘 기준을 잡게 한다.
-    print(f"[진단] 해외원본 {len(pool)}개(한국편집 {n_kor}개 제외) 중 "
-          f"{min_views:,}뷰↑ = {len(rows)}개")
+    print(f"[진단] 제외 — 한국편집 {n_kor} · 게임 {n_game} · 편집본 {n_edit}")
+    print(f"[진단] 해외 실사원본 {len(pool)}개 중 {min_views:,}뷰↑ = {len(rows)}개")
     if pool:
         print("[진단] 해외원본 조회수 상위:")
         for r in pool[:8]:
@@ -160,28 +178,83 @@ def _fmt_dur(s: int) -> str:
 
 
 def write_html(rows: list[dict], path: Path) -> None:
-    cards = []
-    for i, r in enumerate(rows, 1):
-        v = f"{r['views'] / 1_000_000:.1f}M" if r["views"] >= 1_000_000 else f"{r['views']:,}"
-        vel = f"{r['velocity'] / 1_000_000:.2f}M/일" if r["velocity"] >= 1_000_000 else f"{r['velocity']:,}/일"
-        cards.append(
-            f'<div class="card"><a href="{r["url"]}" target="_blank">'
-            f'<img loading="lazy" src="{r["thumb"]}"></a>'
-            f'<div class="meta"><div class="t">{i}. {r["title"]}</div>'
-            f'<div class="s">{r["channel"]} · {r["lang"] or "?"} · {_fmt_dur(r["duration_sec"])}</div>'
-            f'<div class="s">👁 {v} · 🔥 {vel} · 👍 {r["likes"]:,}</div>'
-            f'<div class="s"><code>{r["url"]}</code></div></div></div>'
-        )
-    html = (
-        "<!doctype html><meta charset='utf-8'><title>소스 후보</title>"
-        "<style>body{background:#14142B;color:#eee;font-family:system-ui,sans-serif;margin:0;padding:16px}"
-        "h1{font-size:18px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}"
-        ".card{background:#1e2746;border-radius:10px;overflow:hidden}.card img{width:100%;display:block}"
-        ".meta{padding:10px}.t{font-weight:700;font-size:14px;margin-bottom:6px;line-height:1.3}"
-        ".s{font-size:12px;color:#9fb0d0;margin-top:3px}code{font-size:11px;color:#6fd0ff;word-break:break-all}</style>"
-        f"<h1>해외 원본 소스 후보 {len(rows)}개 · 급상승순</h1><div class='grid'>" + "".join(cards) + "</div>"
-    )
-    path.write_text(html, encoding="utf-8")
+    """로컬에서 여는 피커: 썸네일 + 체크박스 + 선택 URL 복사.
+    (로컬 파일이라 유튜브 썸네일이 그대로 뜬다)"""
+    data_json = json.dumps(rows, ensure_ascii=False)
+    html = """<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>소스 후보 고르기</title>
+<style>
+:root{--bg:#0f1629;--panel:#18233f;--line:#2b3a5e;--fg:#eaf0fb;--mut:#9db0d4;--acc:#ffc24b;--ai:#2a1e00}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:18px 16px 120px}
+h1{font-size:20px;margin:0 0 4px}.sub{color:var(--mut);font-size:13px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative}
+.card.off{opacity:.45}
+.thumb{position:relative;display:block;aspect-ratio:16/9;background:#000}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.dur{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;
+     padding:2px 6px;border-radius:4px;font-variant-numeric:tabular-nums}
+.chk{position:absolute;left:10px;top:10px;width:26px;height:26px;accent-color:var(--acc);cursor:pointer;z-index:2}
+.meta{padding:11px 13px}
+.t{font-weight:700;font-size:14px;line-height:1.3;margin:0 0 7px}
+.row{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.row b{color:var(--fg)}.ch{margin-top:6px;font-size:12px;color:var(--mut)}
+.tag{font-size:10px;font-weight:700;padding:3px 6px;border-radius:5px;text-transform:uppercase;letter-spacing:.03em}
+.tag.real{background:rgba(75,208,137,.2);color:#4bd089}.tag.edit{background:rgba(255,159,90,.2);color:#ff9f5a}
+a.go{color:var(--acc);text-decoration:none;font-weight:600;font-size:12px}
+.dock{position:fixed;left:0;right:0;bottom:0;background:#1f2c4d;border-top:1px solid var(--line);padding:12px 16px}
+.dock-in{max-width:1100px;margin:0 auto;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.cnt{font-weight:700}.cnt b{color:var(--acc);font-size:19px}
+button{font:600 13px system-ui;border:1px solid var(--line);background:var(--panel);color:var(--fg);
+       border-radius:9px;padding:9px 15px;cursor:pointer}
+button.pri{background:var(--acc);color:var(--ai);border-color:var(--acc)}button:disabled{opacity:.4;cursor:default}
+textarea{position:fixed;left:-9999px}
+</style></head><body><div class="wrap">
+<h1>해외 실사 원본 소스 후보</h1><div class="sub" id="sub"></div>
+<div class="grid" id="grid"></div></div>
+<div class="dock"><div class="dock-in">
+<div class="cnt"><b id="n">0</b>개 선택</div>
+<div><button id="all">실사만 전체선택</button> <button id="clr">해제</button>
+<button class="pri" id="copy" disabled>선택 URL 복사 ↗</button></div>
+</div></div><textarea id="ta"></textarea>
+<script>
+const DATA=__DATA__;const sel=new Set();
+const fmtN=n=>n>=1e6?(n/1e6).toFixed(1).replace(/\\.0$/,"")+"M":n>=1e3?Math.round(n/1e3)+"K":""+n;
+const fmtD=s=>s>=60?Math.floor(s/60)+":"+String(s%60).padStart(2,"0"):s+"s";
+const now=new Date();const ago=p=>Math.max(0,Math.round((now-new Date(p))/864e5));
+const KIND={real:"🎬 실사",edit:"✂️ 편집본"};
+const g=document.getElementById("grid");
+DATA.forEach(d=>{
+ const c=document.createElement("div");c.className="card off";c.dataset.id=d.id;
+ c.innerHTML=`<input type="checkbox" class="chk" data-id="${d.id}">`+
+  `<a class="thumb" href="${d.url}" target="_blank" rel="noopener"><img loading="lazy" src="${d.thumb}">`+
+  `<span class="dur">${fmtD(d.duration_sec)}</span></a>`+
+  `<div class="meta"><p class="t">${d.title}</p><div class="row">`+
+  `<span class="tag ${d.kind}">${KIND[d.kind]||d.kind}</span>`+
+  `<span>👁 <b>${fmtN(d.views)}</b></span><span>🔥 <b>${fmtN(d.velocity)}</b>/일</span>`+
+  `<span>${ago(d.published)}일 전</span></div>`+
+  `<div class="ch">${d.channel} · <a class="go" href="${d.url}" target="_blank" rel="noopener">▶ 보기</a></div></div>`;
+ g.appendChild(c);
+});
+function upd(){document.getElementById("n").textContent=sel.size;
+ document.getElementById("copy").disabled=!sel.size;
+ document.getElementById("sub").textContent=DATA.length+"개 · 급상승순 · 썸네일/길이 보고 체크 → 선택 URL 복사해서 채팅에 붙여넣기";}
+g.addEventListener("change",e=>{const id=e.target.dataset.id;if(!id)return;
+ e.target.checked?sel.add(id):sel.delete(id);
+ e.target.closest(".card").classList.toggle("off",!e.target.checked);upd();});
+document.getElementById("all").onclick=()=>{DATA.forEach(d=>{if(d.kind==="real")sel.add(d.id)});
+ document.querySelectorAll(".chk").forEach(x=>{const on=sel.has(x.dataset.id);x.checked=on;
+  x.closest(".card").classList.toggle("off",!on)});upd();};
+document.getElementById("clr").onclick=()=>{sel.clear();
+ document.querySelectorAll(".chk").forEach(x=>{x.checked=false;x.closest(".card").classList.add("off")});upd();};
+document.getElementById("copy").onclick=async()=>{
+ const t=DATA.filter(d=>sel.has(d.id)).map(d=>d.url).join("\\n");
+ try{await navigator.clipboard.writeText(t);}catch(e){const ta=document.getElementById("ta");ta.value=t;ta.style.left="10px";ta.focus();ta.select();document.execCommand("copy");ta.style.left="-9999px";}
+ const b=document.getElementById("copy");const o=b.textContent;b.textContent="복사됨 ✓ 채팅에 붙여넣기";setTimeout(()=>b.textContent=o,1800);};
+upd();
+</script></body></html>"""
+    path.write_text(html.replace("__DATA__", data_json), encoding="utf-8")
 
 
 def main(argv=None):
@@ -191,12 +264,13 @@ def main(argv=None):
     ap.add_argument("--per-query", type=int, default=50, help="검색어당 최대 수집")
     ap.add_argument("--channel", default="world")
     ap.add_argument("--api-key", default="", help="YouTube Data API 키(없으면 .env의 YT_API_KEY, 그것도 없으면 OAuth)")
+    ap.add_argument("--keep-edit", action="store_true", help="편집본/리액션/모음도 포함(기본은 제외)")
     ap.add_argument("--query", action="append", default=None, help="검색어(여러 번 가능). 없으면 기본 목록")
     a = ap.parse_args(argv)
 
     queries = a.query or DEFAULT_QUERIES
     print(f"== 소스 수집: 최근 {a.days}일 · {a.min_views:,}뷰↑ · 검색어 {len(queries)}개 ==")
-    rows = collect(a.channel, a.days, a.min_views, a.per_query, queries, a.api_key)
+    rows = collect(a.channel, a.days, a.min_views, a.per_query, queries, a.api_key, a.keep_edit)
     SOURCES.mkdir(parents=True, exist_ok=True)
     (SOURCES / "candidates.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     write_html(rows, SOURCES / "candidates.html")
