@@ -60,7 +60,7 @@ def process(job: dict) -> str:
     marker = dest / ".jobsig"
     out = dest / "short.mp4"
     if out.exists() and marker.exists() and marker.read_text().strip() == sig:
-        return f"skip {vid} (이미 처리됨)"
+        return ""   # 이미 처리됨 — 로그 조용히(빈 문자열은 기록 안 함)
 
     seconds = float(job.get("seconds", 25))
     hook = job.get("hook", "")
@@ -120,7 +120,9 @@ def main():
                 print(f"[워처] 잘못된 줄 건너뜀: {e}")
     for job in jobs:
         try:
-            print("[워처]", process(job))
+            msg = process(job)
+            if msg:                       # 빈 결과(이미 처리됨)는 로그 안 남김
+                print("[워처]", msg)
         except Exception as e:  # noqa: BLE001
             print(f"[워처] 실패 {job.get('url','?')}: {e}")
 
