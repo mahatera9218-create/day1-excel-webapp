@@ -40,26 +40,49 @@ def _ass_ts(seconds: float) -> str:
     return f"{h}:{m:02}:{s:02}.{cs:02}"
 
 
-def _write_ass(entries: list[dict], hook: str, path: Path) -> None:
-    """자막(하단) + 훅 멘트(상단 큰 글씨)를 한 ASS 파일에. 색은 &HAABBGGRR."""
+def _ass_head() -> str:
     w, h = SIZE
-    head = (
+    return (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
         f"PlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, "
         "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
-        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        "Style: Main,Noto Sans KR,54,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,70,70,240,1\n"
-        "Style: Hook,Noto Sans KR,80,&H0000FFFF,&H00000000,&HC0000000,1,0,0,0,100,100,0,0,3,6,0,8,60,60,160,1\n\n"
-        "[Events]\nFormat: Layer, Start, End, Style, Text\n")
-    lines = []
-    if hook.strip():
-        lines.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(3.2)},Hook,{hook.strip()}")
-    for e in entries:
-        lines.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},Main,{e['text']}")
-    path.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
+        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
+
+
+def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
+               template: bool = True) -> None:
+    """우리 제목 + 자막을 한 ASS 파일에. 색은 &HAABBGGRR.
+
+    template=True: 제목은 상단 밴드에 영상 내내 고정, 자막은 하단 밴드 전용 구역.
+    template=False(풀화면): 제목(훅)은 상단에 3.2초만, 자막은 하단에 겹침.
+    """
+    if template:
+        styles = (
+            # 제목: 상단 300px 밴드 안. 흰 글씨, 영상 내내(0~dur) 고정. Alignment 8(상단중앙)
+            "Style: Title,Noto Sans KR,76,&H00FFFFFF,&H00202020,&H00202020,1,0,0,0,100,100,0,0,1,4,0,8,80,80,70,1\n"
+            # 자막: 하단 300px 밴드 안. 노랑 글씨, 검은 외곽. Alignment 2(하단중앙)
+            "Style: Main,Noto Sans KR,62,&H0000F0FF,&H00101018,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,80,80,110,1\n\n"
+        )
+        events = []
+        if title.strip():
+            events.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(dur)},Title,{title.strip()}")
+        for e in entries:
+            events.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},Main,{e['text']}")
+    else:
+        styles = (
+            "Style: Main,Noto Sans KR,54,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,70,70,240,1\n"
+            "Style: Hook,Noto Sans KR,80,&H0000FFFF,&H00000000,&HC0000000,1,0,0,0,100,100,0,0,3,6,0,8,60,60,160,1\n\n"
+        )
+        events = []
+        if title.strip():
+            events.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(3.2)},Hook,{title.strip()}")
+        for e in entries:
+            events.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},Main,{e['text']}")
+    head = _ass_head() + styles + "[Events]\nFormat: Layer, Start, End, Style, Text\n"
+    path.write_text(head + "\n".join(events) + "\n", encoding="utf-8")
 
 
 def _probe(path) -> float:
@@ -175,18 +198,49 @@ def build_captions(tr: dict, t0: float, t1: float) -> list[dict]:
 
 
 # ---------------------------------------------------------------- 5) 렌더
-def render(mp4: Path, t0: float, t1: float, entries: list[dict], hook: str, out: Path, dest: Path):
-    """세로 9:16 + 자막/훅 번인. ffmpeg 를 dest 안에서 돌려 필터에 절대경로(윈도우 콜론)를 안 쓴다."""
+# 템플릿 레이아웃(세로 1080x1920): [상단 밴드=우리 제목][가운데=소스 영상][하단 밴드=우리 자막]
+TOP_H = 300            # 상단 제목 밴드 높이
+BOT_H = 300            # 하단 자막 밴드 높이
+BG_COLOR = "0x14142B"  # 바탕(어두운 남색)
+TOP_COLOR = "0xC0392B"  # 상단 밴드(빨강)
+BOT_COLOR = "0x101018"  # 하단 밴드(더 어두운 색)
+
+
+def render(mp4: Path, t0: float, t1: float, entries: list[dict], title: str,
+           out: Path, dest: Path, template: bool = True):
+    """세로 9:16 쇼츠. ffmpeg 를 dest 안에서 돌려 필터에 절대경로(윈도우 콜론)를 안 쓴다.
+
+    template=True(기본): 영상을 가운데 박스에 넣고 상/하단 색 밴드에 우리 제목·자막.
+                         → 원본에 박힌 자막과 우리 글씨가 절대 안 겹침.
+    template=False: 예전 방식. 영상을 꽉 채우고 자막을 그 위에 겹침.
+    """
     w, h = SIZE
-    # 폰트를 dest 에 복사 → fontsdir=. (상대경로)
+    dur = t1 - t0
     if FONT.exists() and not (dest / FONT.name).exists():
         shutil.copy2(FONT, dest / FONT.name)
-    _write_ass(entries, hook, dest / "caps.ass")
-    chain = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
-             f"subtitles=caps.ass:fontsdir=.,format=yuv420p")
-    _run(["-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", str(mp4),
-          "-vf", chain, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-          "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
+    _write_ass(entries, title, dur, dest / "caps.ass", template=template)
+
+    if template:
+        # 영상을 폭(1080) 꽉 채워 가운데 얹고, 상/하단 밴드를 그 '위에' 덮는다.
+        #  → 세로 소스는 양옆 여백 없이 꽉 참. 밴드가 원본 상/하단 자막까지 가려줌.
+        fc = (
+            f"color=c={BG_COLOR}:s={w}x{h}:r=30[bg];"
+            f"[0:v]scale={w}:-2:flags=lanczos[vid];"
+            f"[bg][vid]overlay=x=(W-w)/2:y=(H-h)/2:shortest=1,"
+            f"drawbox=x=0:y=0:w={w}:h={TOP_H}:color={TOP_COLOR}:t=fill,"
+            f"drawbox=x=0:y={h - BOT_H}:w={w}:h={BOT_H}:color={BOT_COLOR}:t=fill,"
+            f"subtitles=caps.ass:fontsdir=.,format=yuv420p[v]"
+        )
+        _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4),
+              "-filter_complex", fc, "-map", "[v]", "-map", "0:a?",
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+              "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
+    else:
+        chain = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
+                 f"subtitles=caps.ass:fontsdir=.,format=yuv420p")
+        _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4),
+              "-vf", chain, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+              "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
 
 
 # ---------------------------------------------------------------- 6) 업로드(선택)
@@ -204,9 +258,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("url")
     ap.add_argument("--seconds", type=float, default=25.0, help="하이라이트 길이(초)")
-    ap.add_argument("--hook", default="", help="상단 훅 멘트 자막(비우면 생략)")
+    ap.add_argument("--hook", default="", help="상단 제목/훅 멘트(비우면 생략)")
     ap.add_argument("--no-captions", action="store_true",
                     help="하단 자막 생략(원본에 이미 자막이 박혀 있을 때)")
+    ap.add_argument("--fill", action="store_true",
+                    help="템플릿 없이 영상을 꽉 채우고 자막을 그 위에 겹침(예전 방식)")
     ap.add_argument("--upload", action="store_true", help="유튜브 비공개 업로드")
     ap.add_argument("--channel", default="world")
     a = ap.parse_args(argv)
@@ -222,8 +278,8 @@ def main(argv=None):
     entries = [] if a.no_captions else build_captions(tr, t0, t1)
     print(f"[자막] {len(entries)}개" + (" (생략)" if a.no_captions else ""))
     out = dest / "short.mp4"
-    render(mp4, t0, t1, entries, a.hook, out, dest)
-    print(f"[완성] {out}")
+    render(mp4, t0, t1, entries, a.hook, out, dest, template=not a.fill)
+    print(f"[완성] {out}  ({'템플릿' if not a.fill else '꽉채움'})")
     if a.upload:
         vid_id = upload_private(out, info, a.channel)
         print(f"[업로드] 비공개 → https://youtu.be/{vid_id}")
