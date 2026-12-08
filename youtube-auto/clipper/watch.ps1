@@ -12,6 +12,12 @@ $Repo = "$Base\day1-excel-webapp"
 $YT   = "$Repo\youtube-auto"
 $Branch = "claude/bold-bell-jsdzuw"
 $NeedsRel = "youtube-auto/clipper/needs_translation"
+$Log = "$Base\clipper-watcher.log"   # 숨김 실행이어도 여기서 진행상황 확인 (레포 밖이라 커밋 안 됨)
+function Log($m) {
+  $line = "{0}  {1}" -f (Get-Date -Format "MM-dd HH:mm:ss"), $m
+  Write-Host $line
+  try { Add-Content -Path $Log -Value $line -Encoding UTF8 } catch {}
+}
 
 $PY = "$Base\ComfyUI_windows_portable\python_embeded\python.exe"
 if (!(Test-Path $PY)) { $PY = "python" }
@@ -28,16 +34,17 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
 if (-not (git -C $Repo config user.email)) { git -C $Repo config user.email "clipper-watcher@local" }
 if (-not (git -C $Repo config user.name))  { git -C $Repo config user.name  "clipper-watcher" }
 
-Write-Host "`n워처 시작 — 작업 큐 감시 중 ($Every초 간격). 이 창은 켜두면 됨. (Ctrl+C 종료)`n" -ForegroundColor Green
+Log "워처 시작 — 작업 큐 감시 중 ($Every초 간격). (Ctrl+C 종료, 로그: $Log)"
 while ($true) {
   try {
     git -C $Repo fetch origin -q 2>$null
     git -C $Repo reset --hard "origin/$Branch" -q 2>$null   # sources/ 는 .gitignore 라 안 지워짐
-  } catch { Write-Host "git 갱신 실패(네트워크?) — 계속" -ForegroundColor Yellow }
+  } catch { Log "git 갱신 실패(네트워크?) — 계속" }
 
   Push-Location $YT
-  & $PY -m clipper.run_jobs
+  $out = & $PY -m clipper.run_jobs 2>&1
   Pop-Location
+  foreach ($l in $out) { if ("$l".Trim()) { Log "$l" } }
 
   # 전사(번역요청)·완료표시 변동을 클로드에게 되돌려 push
   git -C $Repo add -A -- $NeedsRel 2>$null
