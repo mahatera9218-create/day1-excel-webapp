@@ -66,7 +66,8 @@ def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
         )
         events = []
         if title.strip():
-            events.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(dur)},Title,{title.strip()}")
+            ttl = title.strip().replace("\r", " ").replace("\n", "\\N")   # 두 줄은 \N
+            events.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(dur)},Title,{ttl}")
         # 템플릿 모드: 하단 자막 없음 (상단만 꽉 차게)
     else:
         styles = (
