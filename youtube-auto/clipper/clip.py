@@ -80,9 +80,10 @@ def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
         styles = (
             # 제목: 상단 밴드 안. Black Han Sans(두꺼움) 흰색 큰 글씨, 0~dur 고정. Alignment 8(상단중앙)
             "Style: Title,Black Han Sans,92,&H00FFFFFF,&H00101828,&H00101828,0,0,0,0,100,100,0,0,1,8,0,8,60,60,46,1\n"
-            # 한국어 자막: 영어 자막 바로 위. 흰색 볼드 + 네이비 불투명 박스(BorderStyle 3, Outline=박스패딩).
-            #   OutlineColour=&H003E2116 (네이비 0x16213E 를 BGR 로), MarginV 850 ≈ 소스 영어자막 위.
-            "Style: KSub,Noto Sans KR,66,&H00FFFFFF,&H003E2116,&H00000000,1,0,0,0,100,100,2,0,3,14,0,2,70,70,850,1\n\n"
+            # 한국어 자막: 영어 자막 바로 위. 제목과 같은 두꺼운 폰트(Black Han Sans) 흰색
+            #   + 네이비 불투명 박스(BorderStyle 3, Outline=박스패딩). Black Han Sans 는 이미
+            #   굵은 단일 웨이트라 Bold=0. OutlineColour=&H003E2116 (네이비), MarginV 850 ≈ 영어자막 위.
+            "Style: KSub,Black Han Sans,64,&H00FFFFFF,&H003E2116,&H00000000,0,0,0,0,100,100,2,0,3,14,0,2,70,70,850,1\n\n"
         )
         events = []
         if title.strip():
