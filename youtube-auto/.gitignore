@@ -15,3 +15,6 @@ episodes/**/*.png
 episodes/**/*.jpg
 episodes/**/*.part
 episodes/**/concat.txt
+
+# 짜집기 소스/결과 미디어(로컬 전용)
+sources/
