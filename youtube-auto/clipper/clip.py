@@ -9,6 +9,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,9 +18,23 @@ from pathlib import Path
 
 import numpy as np
 
+
+def video_id(url: str) -> str:
+    """유튜브 URL에서 영상 id 추출. watch?v=.. / youtu.be/.. / shorts/.. 모두 처리."""
+    u = url.split("#")[0]
+    m = re.search(r"[?&]v=([\w-]{6,})", u)
+    if m:
+        return m.group(1)
+    m = re.search(r"/(?:shorts|embed|live)/([\w-]{6,})", u)
+    if m:
+        return m.group(1)
+    tail = u.rstrip("/").rsplit("/", 1)[-1].split("?")[0].split("&")[0]
+    return tail or "clip"
+
 ROOT = Path(__file__).resolve().parent.parent          # youtube-auto
 SOURCES = ROOT / "sources"
-FONT = ROOT / "autotube" / "assets" / "fonts" / "NotoSansKR.ttf"
+FONT = ROOT / "autotube" / "assets" / "fonts" / "NotoSansKR.ttf"            # 자막용
+TITLE_FONT = ROOT / "autotube" / "assets" / "fonts" / "BlackHanSans.ttf"    # 제목용(두꺼움)
 SIZE = (1080, 1920)
 
 # 자막 스타일(build_ass 가 읽는 키)
@@ -56,19 +71,27 @@ def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
                template: bool = True) -> None:
     """우리 제목 + 자막을 한 ASS 파일에. 색은 &HAABBGGRR.
 
-    template=True: 영상은 전체화면, 상단 밴드에 볼드 제목만 영상 내내 고정(하단 텍스트 없음).
+    template=True: 영상은 전체화면 + 상단 밴드에 두꺼운(Black Han Sans) 제목 고정.
+        entries 가 있으면 한국어 번역 자막을 소스의 영어 자막 '바로 위'에 깐다
+        (큰 글씨 + 네이비 박스 + 흰색 볼드).
     template=False(풀화면): 제목(훅)은 상단에 3.2초만, 자막은 하단에 겹침.
     """
     if template:
         styles = (
-            # 제목: 상단 밴드 안. 흰색 볼드 큰 글씨, 영상 내내(0~dur) 고정. Alignment 8(상단중앙)
-            "Style: Title,Noto Sans KR,86,&H00FFFFFF,&H00141414,&H00141414,1,0,0,0,100,100,0,0,1,5,0,8,70,70,60,1\n\n"
+            # 제목: 상단 밴드 안. Black Han Sans(두꺼움) 흰색 큰 글씨, 0~dur 고정. Alignment 8(상단중앙)
+            "Style: Title,Black Han Sans,92,&H00FFFFFF,&H00101828,&H00101828,0,0,0,0,100,100,0,0,1,8,0,8,60,60,46,1\n"
+            # 한국어 자막: 영어 자막 바로 위. 흰색 볼드 + 네이비 불투명 박스(BorderStyle 3, Outline=박스패딩).
+            #   OutlineColour=&H003E2116 (네이비 0x16213E 를 BGR 로), MarginV 850 ≈ 소스 영어자막 위.
+            "Style: KSub,Noto Sans KR,66,&H00FFFFFF,&H003E2116,&H00000000,1,0,0,0,100,100,2,0,3,14,0,2,70,70,850,1\n\n"
         )
         events = []
         if title.strip():
             ttl = title.strip().replace("\r", " ").replace("\n", "\\N")   # 두 줄은 \N
             events.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(dur)},Title,{ttl}")
-        # 템플릿 모드: 하단 자막 없음 (상단만 꽉 차게)
+        for e in entries:   # 한국어 번역 자막(있으면)
+            txt = str(e["text"]).strip().replace("\r", " ").replace("\n", "\\N")
+            if txt:
+                events.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},KSub,{txt}")
     else:
         styles = (
             "Style: Main,Noto Sans KR,54,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,70,70,240,1\n"
@@ -210,8 +233,9 @@ def render(mp4: Path, t0: float, t1: float, entries: list[dict], title: str,
     """
     w, h = SIZE
     dur = t1 - t0
-    if FONT.exists() and not (dest / FONT.name).exists():
-        shutil.copy2(FONT, dest / FONT.name)
+    for f in (FONT, TITLE_FONT):          # 자막(Noto) + 제목(Black Han Sans) 둘 다 dest 로
+        if f.exists() and not (dest / f.name).exists():
+            shutil.copy2(f, dest / f.name)
     _write_ass(entries, title, dur, dest / "caps.ass", template=template)
 
     if template:
@@ -253,13 +277,15 @@ def main(argv=None):
     ap.add_argument("--hook", default="", help="상단 제목/훅 멘트(비우면 생략)")
     ap.add_argument("--no-captions", action="store_true",
                     help="하단 자막 생략(원본에 이미 자막이 박혀 있을 때)")
+    ap.add_argument("--ksubs", default="",
+                    help="한국어 번역 자막 JSON 파일 경로 [{start,end,text},..] (영어자막 위에 깔림)")
     ap.add_argument("--fill", action="store_true",
                     help="템플릿 없이 영상을 꽉 채우고 자막을 그 위에 겹침(예전 방식)")
     ap.add_argument("--upload", action="store_true", help="유튜브 비공개 업로드")
     ap.add_argument("--channel", default="world")
     a = ap.parse_args(argv)
 
-    vid = a.url.rsplit("/", 1)[-1].split("?")[0].split("&")[0] or "clip"
+    vid = video_id(a.url)
     dest = SOURCES / vid
     print(f"== 소스 {vid} ==")
     mp4, info = download(a.url, dest)
@@ -268,9 +294,14 @@ def main(argv=None):
     t0, t1 = pick_highlight(mp4, dest, a.seconds)
     print(f"[하이라이트] {t0:.1f}s ~ {t1:.1f}s (길이 {t1 - t0:.1f}s)")
     template = not a.fill
-    # 템플릿 모드: 하단 자막 없음(상단 제목만). --fill 일 때만 하단 자막.
-    entries = [] if (template or a.no_captions) else build_captions(tr, t0, t1)
-    if not template:
+    # 템플릿 모드: 제목 + (있으면)한국어 번역자막. --fill 이면 자동 영어자막을 영상 위에 겹침.
+    if template:
+        entries = []
+        if a.ksubs and Path(a.ksubs).exists():
+            entries = json.loads(Path(a.ksubs).read_text(encoding="utf-8"))
+            print(f"[자막] 한국어 번역 {len(entries)}개 (영어자막 위)")
+    else:
+        entries = [] if a.no_captions else build_captions(tr, t0, t1)
         print(f"[자막] {len(entries)}개" + (" (생략)" if a.no_captions else ""))
     out = dest / "short.mp4"
     render(mp4, t0, t1, entries, a.hook, out, dest, template=template)
