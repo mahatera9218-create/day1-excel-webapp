@@ -205,6 +205,8 @@ def main(argv=None):
     ap.add_argument("url")
     ap.add_argument("--seconds", type=float, default=25.0, help="하이라이트 길이(초)")
     ap.add_argument("--hook", default="", help="상단 훅 멘트 자막(비우면 생략)")
+    ap.add_argument("--no-captions", action="store_true",
+                    help="하단 자막 생략(원본에 이미 자막이 박혀 있을 때)")
     ap.add_argument("--upload", action="store_true", help="유튜브 비공개 업로드")
     ap.add_argument("--channel", default="world")
     a = ap.parse_args(argv)
@@ -217,8 +219,8 @@ def main(argv=None):
     tr = transcribe(mp4, dest)
     t0, t1 = pick_highlight(mp4, dest, a.seconds)
     print(f"[하이라이트] {t0:.1f}s ~ {t1:.1f}s (길이 {t1 - t0:.1f}s)")
-    entries = build_captions(tr, t0, t1)
-    print(f"[자막] {len(entries)}개")
+    entries = [] if a.no_captions else build_captions(tr, t0, t1)
+    print(f"[자막] {len(entries)}개" + (" (생략)" if a.no_captions else ""))
     out = dest / "short.mp4"
     render(mp4, t0, t1, entries, a.hook, out, dest)
     print(f"[완성] {out}")

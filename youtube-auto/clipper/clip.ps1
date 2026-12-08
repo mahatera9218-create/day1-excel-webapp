@@ -4,6 +4,7 @@ param(
   [Parameter(Mandatory=$true)][string]$Url,
   [int]$Seconds = 25,
   [string]$Hook = "",
+  [switch]$NoCaptions,
   [switch]$Upload,
   [string]$Channel = "world"
 )
@@ -33,8 +34,9 @@ if (Test-Path "$Repo\.git") { git -C $Repo pull --ff-only }
 # 5) 실행 (youtube-auto 가 import 루트 - clipper/autotube 패키지가 거기 있음)
 Push-Location $YT
 $clipArgs = @($Url, "--seconds", $Seconds, "--channel", $Channel)
-if ($Hook)   { $clipArgs += @("--hook", $Hook) }
-if ($Upload) { $clipArgs += "--upload" }
+if ($Hook)       { $clipArgs += @("--hook", $Hook) }
+if ($NoCaptions) { $clipArgs += "--no-captions" }
+if ($Upload)     { $clipArgs += "--upload" }
 & $PY -m clipper @clipArgs
 Pop-Location
 
