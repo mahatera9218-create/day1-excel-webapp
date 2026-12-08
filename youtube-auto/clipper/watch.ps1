@@ -51,12 +51,12 @@ while ($true) {
   $dirty = git -C $Repo status --porcelain -- $NeedsRel
   if ($dirty) {
     git -C $Repo commit -q -m "clip: 전사/번역요청 동기화 (워처 자동)" 2>$null
-    git -C $Repo push origin "HEAD:$Branch" -q 2>$null
+    $po = (git -C $Repo push origin "HEAD:$Branch" 2>&1) -join " "
     if ($LASTEXITCODE -ne 0) {
-      # 원격이 앞서 있으면 재베이스 후 재시도(충돌 없으면 성공). 실패해도 다음 루프가 재생성.
       git -C $Repo pull --rebase origin $Branch -q 2>$null
-      git -C $Repo push origin "HEAD:$Branch" -q 2>$null
-    }
+      $po = (git -C $Repo push origin "HEAD:$Branch" 2>&1) -join " "
+      if ($LASTEXITCODE -ne 0) { Log "PUSH 실패: $po" } else { Log "전사 push 완료(재시도)" }
+    } else { Log "전사 push 완료" }
   }
   Start-Sleep -Seconds $Every
 }
