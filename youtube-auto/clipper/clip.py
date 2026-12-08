@@ -9,6 +9,7 @@
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import wave
@@ -26,14 +27,39 @@ CAP_CFG = {"primary_color": "FFFFFF", "highlight_color": "32C8FF",
            "font": "Noto Sans KR", "font_size": 52, "outline": 5, "margin_v": 230}
 
 
-def _run(args):
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *map(str, args)], check=True)
+def _run(args, cwd: Path | None = None):
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *map(str, args)],
+                   check=True, cwd=str(cwd) if cwd else None)
 
 
-def _ffpath(p) -> str:
-    """ffmpeg 필터 안에서 쓰는 경로(윈도우 역슬래시·콜론 이스케이프)."""
-    s = str(p).replace("\\", "/")
-    return s.replace(":", "\\:")
+def _ass_ts(seconds: float) -> str:
+    cs = int(round(seconds * 100))
+    h, cs = divmod(cs, 360000)
+    m, cs = divmod(cs, 6000)
+    s, cs = divmod(cs, 100)
+    return f"{h}:{m:02}:{s:02}.{cs:02}"
+
+
+def _write_ass(entries: list[dict], hook: str, path: Path) -> None:
+    """자막(하단) + 훅 멘트(상단 큰 글씨)를 한 ASS 파일에. 색은 &HAABBGGRR."""
+    w, h = SIZE
+    head = (
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        f"PlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, "
+        "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
+        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Main,Noto Sans KR,54,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,70,70,240,1\n"
+        "Style: Hook,Noto Sans KR,80,&H0000FFFF,&H00000000,&HC0000000,1,0,0,0,100,100,0,0,3,6,0,8,60,60,160,1\n\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Text\n")
+    lines = []
+    if hook.strip():
+        lines.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(3.2)},Hook,{hook.strip()}")
+    for e in entries:
+        lines.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},Main,{e['text']}")
+    path.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _probe(path) -> float:
@@ -125,8 +151,8 @@ def pick_highlight(mp4: Path, dest: Path, seconds: float) -> tuple[float, float]
 
 
 # ---------------------------------------------------------------- 4) 자막
-def build_captions(tr: dict, t0: float, t1: float, dest: Path) -> Path | None:
-    from autotube.render.subtitles import build_ass
+def build_captions(tr: dict, t0: float, t1: float) -> list[dict]:
+    """[t0,t1] 구간의 단어를 4단어씩 묶어 0 기준 자막 엔트리로."""
     words = [w for w in tr.get("words", []) if w["end"] > t0 and w["start"] < t1]
     entries, chunk = [], []
 
@@ -145,29 +171,22 @@ def build_captions(tr: dict, t0: float, t1: float, dest: Path) -> Path | None:
             flush()
             chunk = []
     flush()
-    if not entries:
-        return None
-    ass = dest / "caps.ass"
-    build_ass(entries, CAP_CFG, SIZE, ass)
-    return ass
+    return entries
 
 
 # ---------------------------------------------------------------- 5) 렌더
-def render(mp4: Path, t0: float, t1: float, ass: Path | None, hook: str, out: Path):
+def render(mp4: Path, t0: float, t1: float, entries: list[dict], hook: str, out: Path, dest: Path):
+    """세로 9:16 + 자막/훅 번인. ffmpeg 를 dest 안에서 돌려 필터에 절대경로(윈도우 콜론)를 안 쓴다."""
     w, h = SIZE
-    chain = [f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos", f"crop={w}:{h}"]
-    if ass:
-        chain.append(f"subtitles={_ffpath(ass)}:fontsdir={_ffpath(FONT.parent)}")
-    if hook.strip():
-        esc = hook.replace("\\", "\\\\").replace(":", "\\:").replace("'", "’").replace("%", "\\%")
-        chain.append(
-            f"drawtext=fontfile='{_ffpath(FONT)}':text='{esc}':fontcolor=white:fontsize=78:"
-            f"borderw=7:bordercolor=black@0.9:line_spacing=10:x=(w-text_w)/2:y=170:"
-            f"box=1:boxcolor=black@0.25:boxborderw=24:enable='lt(t\\,3.2)'")
-    chain.append("format=yuv420p")
+    # 폰트를 dest 에 복사 → fontsdir=. (상대경로)
+    if FONT.exists() and not (dest / FONT.name).exists():
+        shutil.copy2(FONT, dest / FONT.name)
+    _write_ass(entries, hook, dest / "caps.ass")
+    chain = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
+             f"subtitles=caps.ass:fontsdir=.,format=yuv420p")
     _run(["-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", str(mp4),
-          "-vf", ",".join(chain), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-          "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)])
+          "-vf", chain, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+          "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
 
 
 # ---------------------------------------------------------------- 6) 업로드(선택)
@@ -198,10 +217,10 @@ def main(argv=None):
     tr = transcribe(mp4, dest)
     t0, t1 = pick_highlight(mp4, dest, a.seconds)
     print(f"[하이라이트] {t0:.1f}s ~ {t1:.1f}s (길이 {t1 - t0:.1f}s)")
-    ass = build_captions(tr, t0, t1, dest)
-    print(f"[자막] {'생성' if ass else '없음'}")
+    entries = build_captions(tr, t0, t1)
+    print(f"[자막] {len(entries)}개")
     out = dest / "short.mp4"
-    render(mp4, t0, t1, ass, a.hook, out)
+    render(mp4, t0, t1, entries, a.hook, out, dest)
     print(f"[완성] {out}")
     if a.upload:
         vid_id = upload_private(out, info, a.channel)
