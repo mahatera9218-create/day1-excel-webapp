@@ -8,6 +8,7 @@
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 import wave
@@ -81,26 +82,28 @@ def transcribe(mp4: Path, dest: Path) -> dict:
     if tj.exists():
         return json.loads(tj.read_text(encoding="utf-8"))
     from faster_whisper import WhisperModel
-    model = None
-    for dev, ct in (("cuda", "float16"), ("cpu", "int8")):
+    audio, _ = _audio16k(mp4, dest)                       # av 우회: 배열로 직접 전달
+    # 기본 CPU(외부 DLL 불필요). GPU 는 CLIP_DEVICE=cuda 로 opt-in (cuBLAS/cuDNN 필요).
+    want = os.environ.get("CLIP_DEVICE", "cpu").lower()
+    attempts = [("cuda", "float16"), ("cpu", "int8")] if want == "cuda" else [("cpu", "int8")]
+    last = None
+    for dev, ct in attempts:
         try:
             model = WhisperModel("small", device=dev, compute_type=ct)
-            print(f"[전사] whisper small on {dev}")
-            break
+            segs, info = model.transcribe(audio, word_timestamps=True)
+            words, segments = [], []
+            for s in segs:                                # 여기서 실제 추론 → 실패시 다음 장치
+                segments.append({"start": s.start, "end": s.end, "text": s.text.strip()})
+                for w in (s.words or []):
+                    words.append({"start": w.start, "end": w.end, "word": w.word})
+            print(f"[전사] whisper small on {dev} ({len(segments)}문장)")
+            data = {"language": info.language, "segments": segments, "words": words}
+            tj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            return data
         except Exception as e:  # noqa: BLE001
-            print(f"[전사] {dev} 불가({e}); 다음으로")
-    if model is None:
-        raise SystemExit("[오류] whisper 로드 실패")
-    audio, _ = _audio16k(mp4, dest)                       # av 우회: 배열로 직접 전달
-    segs, info = model.transcribe(audio, word_timestamps=True)
-    words, segments = [], []
-    for s in segs:
-        segments.append({"start": s.start, "end": s.end, "text": s.text.strip()})
-        for w in (s.words or []):
-            words.append({"start": w.start, "end": w.end, "word": w.word})
-    data = {"language": info.language, "segments": segments, "words": words}
-    tj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    return data
+            last = e
+            print(f"[전사] {dev} 실패: {e}; 다음 장치로")
+    raise SystemExit(f"[오류] 전사 실패: {last}")
 
 
 # ---------------------------------------------------------------- 3) 하이라이트
