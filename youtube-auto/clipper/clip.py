@@ -63,8 +63,8 @@ def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
         styles = (
             # 제목: 상단 300px 밴드 안. 흰 글씨, 영상 내내(0~dur) 고정. Alignment 8(상단중앙)
             "Style: Title,Noto Sans KR,76,&H00FFFFFF,&H00202020,&H00202020,1,0,0,0,100,100,0,0,1,4,0,8,80,80,70,1\n"
-            # 자막: 하단 300px 밴드 안. 노랑 글씨, 검은 외곽. Alignment 2(하단중앙)
-            "Style: Main,Noto Sans KR,62,&H0000F0FF,&H00101018,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,80,80,110,1\n\n"
+            # 자막: 하단 300px 밴드 안. 흰 글씨. Alignment 2(하단중앙)
+            "Style: Main,Noto Sans KR,62,&H00FFFFFF,&H00202020,&H00000000,1,0,0,0,100,100,0,0,1,3,0,2,80,80,110,1\n\n"
         )
         events = []
         if title.strip():
@@ -201,9 +201,9 @@ def build_captions(tr: dict, t0: float, t1: float) -> list[dict]:
 # 템플릿 레이아웃(세로 1080x1920): [상단 밴드=우리 제목][가운데=소스 영상][하단 밴드=우리 자막]
 TOP_H = 300            # 상단 제목 밴드 높이
 BOT_H = 300            # 하단 자막 밴드 높이
-BG_COLOR = "0x14142B"  # 바탕(어두운 남색)
-TOP_COLOR = "0xC0392B"  # 상단 밴드(빨강)
-BOT_COLOR = "0x101018"  # 하단 밴드(더 어두운 색)
+BG_COLOR = "0x16213E"   # 바탕(진한 네이비)
+TOP_COLOR = "0x16213E"  # 상단 밴드(진한 네이비)
+BOT_COLOR = "0x16213E"  # 하단 밴드(진한 네이비, 상/하단 동일)
 
 
 def render(mp4: Path, t0: float, t1: float, entries: list[dict], title: str,
