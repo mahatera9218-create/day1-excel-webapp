@@ -44,6 +44,17 @@ def _probe(path) -> float:
         return 0.0
 
 
+def _audio16k(mp4: Path, dest: Path) -> tuple[np.ndarray, int]:
+    """16kHz 모노 float32(-1~1) 오디오. whisper 에 배열로 직접 넘겨 PyAV 디코더를 우회한다."""
+    wav = dest / "audio.wav"
+    if not wav.exists():
+        _run(["-i", str(mp4), "-ac", "1", "-ar", "16000", "-vn", str(wav)])
+    with wave.open(str(wav), "rb") as w:
+        sr = w.getframerate()
+        a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    return a, sr
+
+
 # ---------------------------------------------------------------- 1) 다운로드
 def download(url: str, dest: Path):
     dest.mkdir(parents=True, exist_ok=True)
@@ -80,7 +91,8 @@ def transcribe(mp4: Path, dest: Path) -> dict:
             print(f"[전사] {dev} 불가({e}); 다음으로")
     if model is None:
         raise SystemExit("[오류] whisper 로드 실패")
-    segs, info = model.transcribe(str(mp4), word_timestamps=True)
+    audio, _ = _audio16k(mp4, dest)                       # av 우회: 배열로 직접 전달
+    segs, info = model.transcribe(audio, word_timestamps=True)
     words, segments = [], []
     for s in segs:
         segments.append({"start": s.start, "end": s.end, "text": s.text.strip()})
@@ -94,12 +106,7 @@ def transcribe(mp4: Path, dest: Path) -> dict:
 # ---------------------------------------------------------------- 3) 하이라이트
 def pick_highlight(mp4: Path, dest: Path, seconds: float) -> tuple[float, float]:
     """오디오 에너지가 가장 센 `seconds` 길이 구간을 하이라이트로 고른다."""
-    wav = dest / "audio.wav"
-    if not wav.exists():
-        _run(["-i", str(mp4), "-ac", "1", "-ar", "16000", "-vn", str(wav)])
-    with wave.open(str(wav), "rb") as w:
-        sr = w.getframerate()
-        a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32)
+    a, sr = _audio16k(mp4, dest)
     dur = len(a) / sr
     if dur <= seconds:
         return 0.0, dur
