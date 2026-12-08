@@ -113,11 +113,12 @@ def collect(channel: str, days: int, min_views: int, per_query: int,
             print(f"[검색] {q!r} → 누적 {len(all_ids)}개")
         except Exception as e:  # noqa: BLE001  (쿼터 등)
             print(f"[검색] {q!r} 실패: {e}")
-    rows = []
+    pool, n_kor = [], 0
     for v in fetch_details(svc, all_ids):
         sn, st, cd = v.get("snippet", {}), v.get("statistics", {}), v.get("contentDetails", {})
         views = int(st.get("viewCount", 0) or 0)
-        if views < min_views or _is_korean(sn):
+        if _is_korean(sn):
+            n_kor += 1
             continue
         pub = sn.get("publishedAt", "")
         try:
@@ -127,7 +128,7 @@ def collect(channel: str, days: int, min_views: int, per_query: int,
             age_days = float(days)
         thumbs = sn.get("thumbnails", {})
         thumb = (thumbs.get("medium") or thumbs.get("high") or thumbs.get("default") or {}).get("url", "")
-        rows.append({
+        pool.append({
             "id": v["id"],
             "url": f"https://www.youtube.com/watch?v={v['id']}",
             "title": sn.get("title", ""),
@@ -141,7 +142,16 @@ def collect(channel: str, days: int, min_views: int, per_query: int,
             "velocity": round(views / age_days),
             "thumb": thumb,
         })
+    pool.sort(key=lambda r: r["views"], reverse=True)
+    rows = [r for r in pool if r["views"] >= min_views]
     rows.sort(key=lambda r: r["velocity"], reverse=True)
+    # 진단: 통과 0개여도 실제 분포를 보여줘 기준을 잡게 한다.
+    print(f"[진단] 해외원본 {len(pool)}개(한국편집 {n_kor}개 제외) 중 "
+          f"{min_views:,}뷰↑ = {len(rows)}개")
+    if pool:
+        print("[진단] 해외원본 조회수 상위:")
+        for r in pool[:8]:
+            print(f"   {r['views']:>11,}뷰 [{_fmt_dur(r['duration_sec'])}] {r['title'][:50]}")
     return rows
 
 
@@ -176,7 +186,7 @@ def write_html(rows: list[dict], path: Path) -> None:
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--days", type=int, default=5, help="최근 N일")
+    ap.add_argument("--days", type=int, default=30, help="최근 N일")
     ap.add_argument("--min-views", type=int, default=5_000_000, help="최소 조회수")
     ap.add_argument("--per-query", type=int, default=50, help="검색어당 최대 수집")
     ap.add_argument("--channel", default="world")

@@ -1,7 +1,7 @@
 # 해외 원본 소스 후보 수집 (윈도우)
 #   powershell -ExecutionPolicy Bypass -File find.ps1 [-Days 5] [-MinViews 1000000] [-Channel world]
 param(
-  [int]$Days = 5,
+  [int]$Days = 30,
   [int]$MinViews = 5000000,
   [int]$PerQuery = 50,
   [string]$Channel = "world",
