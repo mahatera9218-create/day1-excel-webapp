@@ -14,6 +14,7 @@
 """
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -40,10 +41,17 @@ DEFAULT_QUERIES = [
 HANGUL = re.compile(r"[가-힣]")
 
 
-def _service(channel: str):
+def _service(channel: str, api_key: str = ""):
+    """검색은 공개 데이터 → API 키 하나면 충분(OAuth 불필요).
+    키가 없으면 업로드용 OAuth(token.json)로 폴백."""
+    from googleapiclient.discovery import build
+    from autotube.config import load_env
+    load_env()                                        # .env 의 YT_API_KEY 등 로드
+    key = api_key or os.environ.get("YT_API_KEY", "")
+    if key:
+        return build("youtube", "v3", developerKey=key)
     from autotube.config import load_channel
     from autotube.engines.youtube import _credentials
-    from googleapiclient.discovery import build
     cfg = load_channel(channel)
     creds = _credentials(cfg["_dir"], cfg["youtube"]["client_secret_file"])
     return build("youtube", "v3", credentials=creds)
@@ -92,8 +100,8 @@ def fetch_details(svc, ids: list[str]) -> list[dict]:
 
 
 def collect(channel: str, days: int, min_views: int, per_query: int,
-            queries: list[str]) -> list[dict]:
-    svc = _service(channel)
+            queries: list[str], api_key: str = "") -> list[dict]:
+    svc = _service(channel, api_key)
     after = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     all_ids, seen = [], set()
     for q in queries:
@@ -169,15 +177,16 @@ def write_html(rows: list[dict], path: Path) -> None:
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=5, help="최근 N일")
-    ap.add_argument("--min-views", type=int, default=1_000_000, help="최소 조회수")
+    ap.add_argument("--min-views", type=int, default=5_000_000, help="최소 조회수")
     ap.add_argument("--per-query", type=int, default=50, help="검색어당 최대 수집")
     ap.add_argument("--channel", default="world")
+    ap.add_argument("--api-key", default="", help="YouTube Data API 키(없으면 .env의 YT_API_KEY, 그것도 없으면 OAuth)")
     ap.add_argument("--query", action="append", default=None, help="검색어(여러 번 가능). 없으면 기본 목록")
     a = ap.parse_args(argv)
 
     queries = a.query or DEFAULT_QUERIES
     print(f"== 소스 수집: 최근 {a.days}일 · {a.min_views:,}뷰↑ · 검색어 {len(queries)}개 ==")
-    rows = collect(a.channel, a.days, a.min_views, a.per_query, queries)
+    rows = collect(a.channel, a.days, a.min_views, a.per_query, queries, a.api_key)
     SOURCES.mkdir(parents=True, exist_ok=True)
     (SOURCES / "candidates.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     write_html(rows, SOURCES / "candidates.html")
