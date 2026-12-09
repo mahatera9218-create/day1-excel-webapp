@@ -5,15 +5,10 @@
   "market": "kr",
   "lang": "ko",
   "country": "KR",
-  "tags": [
-   "해외영상",
-   "해외반응",
-   "실화",
-   "사건사고",
-   "해외쇼츠",
-   "충격영상",
-   "쇼츠"
-  ],
+  "min_views": 1000000,
+  "days": 60,
+  "tags": ["해외영상", "해외반응", "실화", "사건사고", "블랙박스", "교통사고", "충격영상", "해외쇼츠", "쇼츠"],
+  "desc": "전 세계에서 터진 충격 사건사고를 한국어 자막으로. 블랙박스 교통사고, 경찰 추격, 아찔한 순간까지 매일 업로드합니다.",
   "queries": [
    "dashcam crash compilation",
    "police chase bodycam",
@@ -25,20 +20,15 @@
   ]
  },
  "animals": {
-  "label": "Animals",
-  "name": "Wild Uncut",
-  "market": "global",
-  "lang": "en",
-  "country": "US",
-  "tags": [
-   "animals",
-   "wildlife",
-   "caughtoncamera",
-   "animalrescue",
-   "shorts",
-   "viral",
-   "wildanimals"
-  ],
+  "label": "동물",
+  "name": "동물 언컷",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "min_views": 1000000,
+  "days": 90,
+  "tags": ["동물", "야생동물", "동물공격", "해외영상", "충격영상", "동물구조", "실화", "쇼츠"],
+  "desc": "전 세계 야생·동물의 충격적인 순간을 한국어 자막으로. 동물의 공격, 구조, 아찔한 순간을 매일 업로드합니다.",
   "queries": [
    "wild animal attack caught on camera",
    "animal rescue caught on camera",
@@ -50,20 +40,15 @@
   ]
  },
  "sports": {
-  "label": "Sports",
-  "name": "Sports Uncut",
-  "market": "global",
-  "lang": "en",
-  "country": "US",
-  "tags": [
-   "sports",
-   "sportsmoments",
-   "caughtoncamera",
-   "insane",
-   "shorts",
-   "viral",
-   "highlights"
-  ],
+  "label": "스포츠",
+  "name": "스포츠 언컷",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "min_views": 800000,
+  "days": 90,
+  "tags": ["스포츠", "해외스포츠", "스포츠순간", "충격영상", "하이라이트", "실화", "쇼츠"],
+  "desc": "해외 스포츠의 결정적 순간을 한국어 자막으로. 역대급 플레이, 난투극, 어이없는 실수까지 매일 업로드합니다.",
   "queries": [
    "craziest sports moments caught on camera",
    "sports brawl fight caught on camera",
@@ -75,20 +60,15 @@
   ]
  },
  "fails": {
-  "label": "Fails",
-  "name": "Fails Uncut",
-  "market": "global",
-  "lang": "en",
-  "country": "US",
-  "tags": [
-   "fails",
-   "funny",
-   "instantkarma",
-   "caughtoncamera",
-   "shorts",
-   "viral",
-   "funnyfails"
-  ],
+  "label": "황당",
+  "name": "황당 언컷",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "min_views": 800000,
+  "days": 90,
+  "tags": ["황당", "어이없는", "해외영상", "순간포착", "웃긴영상", "인과응보", "실화", "쇼츠"],
+  "desc": "전 세계 황당하고 어이없는 순간을 한국어 자막으로. 인과응보, 황당 실수, 웃긴 사고까지 매일 업로드합니다.",
   "queries": [
    "instant karma caught on camera",
    "funny fails caught on camera",
@@ -100,20 +80,15 @@
   ]
  },
  "disaster": {
-  "label": "Disaster",
-  "name": "Nature Uncut",
-  "market": "global",
-  "lang": "en",
-  "country": "US",
-  "tags": [
-   "naturaldisaster",
-   "tornado",
-   "flood",
-   "caughtoncamera",
-   "shorts",
-   "viral",
-   "weather"
-  ],
+  "label": "자연재해",
+  "name": "자연재해 언컷",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "min_views": 500000,
+  "days": 120,
+  "tags": ["자연재해", "토네이도", "홍수", "번개", "화산", "자연의분노", "충격영상", "쇼츠"],
+  "desc": "전 세계 자연의 압도적인 힘을 한국어 자막으로. 토네이도, 홍수, 번개, 화산까지 매일 업로드합니다.",
   "queries": [
    "tornado caught on camera",
    "flash flood caught on camera",

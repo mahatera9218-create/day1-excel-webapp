@@ -114,11 +114,11 @@ main .wrap{padding-block:14px}
 
 <script>
 const CHANNELS=[
-  {key:"world",   label:"사건사고", flag:"🇰🇷"},
-  {key:"animals", label:"Animals",  flag:"🌍"},
-  {key:"sports",  label:"Sports",   flag:"🌍"},
-  {key:"fails",   label:"Fails",    flag:"🌍"},
-  {key:"disaster",label:"Disaster", flag:"🌍"},
+  {key:"world",   label:"사건사고",   flag:"🇰🇷"},
+  {key:"animals", label:"동물",       flag:"🐾"},
+  {key:"sports",  label:"스포츠",     flag:"⚽"},
+  {key:"fails",   label:"황당",       flag:"😂"},
+  {key:"disaster",label:"자연재해",   flag:"🌪"},
 ];
 const LABEL=Object.fromEntries(CHANNELS.map(c=>[c.key,c.label]));
 const grid=document.getElementById('grid'), stateEl=document.getElementById('state');

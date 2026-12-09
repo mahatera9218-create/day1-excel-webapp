@@ -49,7 +49,13 @@ def main(argv=None):
             continue
         try:
             print(f"[수집] {ch} 시작")
-            find_sources.main(["--channel", ch, "--accumulate"])
+            cc = channels_cfg.get(ch)
+            extra = []
+            if cc.get("min_views"):
+                extra += ["--min-views", str(int(cc["min_views"]))]
+            if cc.get("days"):
+                extra += ["--days", str(int(cc["days"]))]
+            find_sources.main(["--channel", ch, "--accumulate", *extra])
             stamp.parent.mkdir(parents=True, exist_ok=True)
             stamp.write_text(str(int(time.time())))
             did += 1

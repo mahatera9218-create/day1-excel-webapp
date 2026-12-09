@@ -366,8 +366,8 @@ def _queued_or_done() -> set:
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--days", type=int, default=30, help="최근 N일")
-    ap.add_argument("--min-views", type=int, default=5_000_000, help="최소 조회수")
+    ap.add_argument("--days", type=int, default=60, help="최근 N일")
+    ap.add_argument("--min-views", type=int, default=1_000_000, help="최소 조회수")
     ap.add_argument("--per-query", type=int, default=50, help="검색어당 최대 수집")
     ap.add_argument("--channel", default="world")
     ap.add_argument("--api-key", default="", help="YouTube Data API 키(없으면 .env의 YT_API_KEY, 그것도 없으면 OAuth)")
