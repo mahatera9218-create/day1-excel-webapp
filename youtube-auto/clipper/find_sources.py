@@ -257,6 +257,57 @@ upd();
     path.write_text(html.replace("__DATA__", data_json), encoding="utf-8")
 
 
+def _load_library(path: Path) -> dict:
+    if path.exists():
+        try:
+            return {r["id"]: r for r in json.loads(path.read_text(encoding="utf-8"))}
+        except (ValueError, KeyError):
+            return {}
+    return {}
+
+
+def _merge_library(lib: dict, rows: list[dict], keep_days: int = 60) -> list[dict]:
+    """새 수집분을 라이브러리에 합친다(id 중복 제거, first_seen 유지, last_seen 갱신).
+    오래 안 보인 항목(keep_days 초과)은 정리."""
+    now = datetime.now(timezone.utc)
+    now_s = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    for r in rows:
+        old = lib.get(r["id"])
+        r["first_seen"] = (old or {}).get("first_seen") or now_s
+        r["last_seen"] = now_s
+        lib[r["id"]] = r
+    merged = []
+    for r in lib.values():
+        try:
+            seen = datetime.fromisoformat((r.get("last_seen") or now_s).replace("Z", "+00:00"))
+            if (now - seen).days > keep_days:
+                continue
+        except ValueError:
+            pass
+        merged.append(r)
+    return merged
+
+
+def _queued_or_done() -> set:
+    """이미 큐에 넣었거나(=jobs.jsonl) 이미 만든(short.mp4 존재) 영상 id — 피커에서 뺀다."""
+    done = set()
+    jobs = Path(__file__).resolve().parent / "jobs.jsonl"
+    if jobs.exists():
+        from clipper.clip import video_id
+        for ln in jobs.read_text(encoding="utf-8").splitlines():
+            ln = ln.strip()
+            if ln and not ln.startswith("#"):
+                try:
+                    done.add(video_id(json.loads(ln).get("url", "")))
+                except (ValueError, KeyError):
+                    pass
+    if SOURCES.exists():
+        for d in SOURCES.iterdir():
+            if (d / "short.mp4").exists():
+                done.add(d.name)
+    return done
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=30, help="최근 N일")
@@ -266,12 +317,28 @@ def main(argv=None):
     ap.add_argument("--api-key", default="", help="YouTube Data API 키(없으면 .env의 YT_API_KEY, 그것도 없으면 OAuth)")
     ap.add_argument("--keep-edit", action="store_true", help="편집본/리액션/모음도 포함(기본은 제외)")
     ap.add_argument("--query", action="append", default=None, help="검색어(여러 번 가능). 없으면 기본 목록")
+    ap.add_argument("--accumulate", action="store_true",
+                    help="라이브러리(sources/library.json)에 누적 — 워처가 주기적으로 모을 때 사용")
     a = ap.parse_args(argv)
 
     queries = a.query or DEFAULT_QUERIES
     print(f"== 소스 수집: 최근 {a.days}일 · {a.min_views:,}뷰↑ · 검색어 {len(queries)}개 ==")
     rows = collect(a.channel, a.days, a.min_views, a.per_query, queries, a.api_key, a.keep_edit)
     SOURCES.mkdir(parents=True, exist_ok=True)
+
+    if a.accumulate:
+        lib_path = SOURCES / "library.json"
+        merged = _merge_library(_load_library(lib_path), rows)
+        merged.sort(key=lambda r: r.get("velocity", 0), reverse=True)
+        lib_path.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
+        skip = _queued_or_done()
+        fresh = [r for r in merged if r["id"] not in skip]      # 아직 안 고른 것만 피커에
+        write_html(fresh, SOURCES / "candidates.html")
+        print(f"\n[라이브러리] 총 {len(merged)}개(누적) · 신규수집 {len(rows)}개 · 피커에 {len(fresh)}개(미선택)")
+        print(f"  라이브러리: {lib_path}")
+        print(f"  리뷰      : {SOURCES / 'candidates.html'}  (브라우저로 열기)")
+        return merged
+
     (SOURCES / "candidates.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     write_html(rows, SOURCES / "candidates.html")
     print(f"\n[완료] 후보 {len(rows)}개")

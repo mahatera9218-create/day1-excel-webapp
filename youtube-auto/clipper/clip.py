@@ -261,13 +261,26 @@ def render(mp4: Path, t0: float, t1: float, entries: list[dict], title: str,
 
 
 # ---------------------------------------------------------------- 6) 업로드(선택)
-def upload_private(out: Path, info: dict, channel: str) -> str:
+# 업로드 메타가 따로 없을 때 쓰는 기본 한국어 해시태그
+DEFAULT_TAGS_KO = ["해외영상", "해외반응", "실화", "사건사고", "해외쇼츠", "충격영상", "쇼츠"]
+
+
+def upload_private(out: Path, info: dict, channel: str,
+                   title: str = "", tags: list[str] | None = None, desc: str = "") -> str:
+    """유튜브 비공개 업로드. 제목·해시태그는 한국어로.
+
+    title: 우리 한국어 제목(비면 소스 제목 대신 'clip'). 보통 job 의 hook/yt_title 을 넘긴다.
+    tags:  한국어 태그 리스트(비면 DEFAULT_TAGS_KO).
+    """
     from autotube.config import load_channel
     from autotube.engines import youtube
     cfg = load_channel(channel)
     cfg.setdefault("youtube", {})["privacy"] = "private"
-    title = (info.get("title") or "clip")[:95]
-    plan = {"title": title, "description": "", "tags": []}
+    ttl = (title or "clip").replace("\r", " ").replace("\n", " ").strip()[:95]
+    tg = [t for t in (tags or DEFAULT_TAGS_KO) if t][:15]
+    hashtags = " ".join("#" + t.replace(" ", "") for t in tg[:5])      # 설명 상단 해시태그(한글)
+    description = (desc.strip() + "\n\n" if desc.strip() else "") + hashtags
+    plan = {"title": ttl, "description": description, "tags": tg}
     return youtube.upload(out, plan, cfg)
 
 

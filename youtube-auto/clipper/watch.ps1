@@ -5,13 +5,14 @@
 #   2) 새/변경 작업 다운·전사·편집(·업로드)
 #   3) 번역이 아직 없으면 전사(영어)를 needs_translation/ 로 남겨 git push → 클로드가 번역해 되돌림
 # Ctrl+C 로 종료.
-param([int]$Every = 20)
+param([int]$Every = 20, [int]$SourceEveryHours = 12)
 $ErrorActionPreference = "Continue"
 $Base = "C:\mruntold"
 $Repo = "$Base\day1-excel-webapp"
 $YT   = "$Repo\youtube-auto"
 $Branch = "claude/bold-bell-jsdzuw"
 $NeedsRel = "youtube-auto/clipper/needs_translation"
+$Lib = "$YT\sources\library.json"    # 소스 라이브러리(자동 수집 누적, gitignore)
 $Log = "$Base\clipper-watcher.log"   # 숨김 실행이어도 여기서 진행상황 확인 (레포 밖이라 커밋 안 됨)
 function Log($m) {
   $line = "{0}  {1}" -f (Get-Date -Format "MM-dd HH:mm:ss"), $m
@@ -40,6 +41,17 @@ while ($true) {
     git -C $Repo fetch origin -q 2>$null
     git -C $Repo reset --hard "origin/$Branch" -q 2>$null   # sources/ 는 .gitignore 라 안 지워짐
   } catch { Log "git 갱신 실패(네트워크?) — 계속" }
+
+  # 소스 자동 수집(쿨다운: $SourceEveryHours 시간마다 1회). 라이브러리에 누적 → candidates.html 갱신.
+  $needSrc = (-not (Test-Path $Lib)) -or `
+             (((Get-Date) - (Get-Item $Lib).LastWriteTime).TotalHours -ge $SourceEveryHours)
+  if ($needSrc) {
+    Log "소스 수집 시작…"
+    Push-Location $YT
+    $so = & $PY -m clipper.find_sources --accumulate 2>&1
+    Pop-Location
+    foreach ($l in $so) { if ("$l".Trim() -match '라이브러리|완료|오류|실패|Error') { Log "$l" } }
+  }
 
   Push-Location $YT
   $out = & $PY -m clipper.run_jobs 2>&1

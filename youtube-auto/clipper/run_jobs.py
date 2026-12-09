@@ -99,7 +99,11 @@ def process(job: dict) -> str:
     line = f"완성 {vid}  [{t0:.0f}~{t1:.0f}s]  {info.get('title','')[:40]}"
     if job.get("upload"):
         try:
-            vid_id = clip.upload_private(out, info, job.get("channel", "world"))
+            # 제목은 우리 한국어 훅(yt_title 있으면 우선), 태그는 한국어
+            ko_title = job.get("yt_title") or (hook or "").replace("\n", " ").strip()
+            vid_id = clip.upload_private(out, info, job.get("channel", "world"),
+                                         title=ko_title, tags=job.get("yt_tags"),
+                                         desc=job.get("yt_desc", ""))
             line += f"  → 업로드 비공개 https://youtu.be/{vid_id}"
         except Exception as e:  # noqa: BLE001
             line += f"  (업로드 실패: {e})"
