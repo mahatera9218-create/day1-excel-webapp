@@ -177,6 +177,23 @@ def _fmt_dur(s: int) -> str:
     return f"{s // 60}:{s % 60:02}"
 
 
+def _thumb_b64(vid: str, existing: str = "") -> str:
+    """유튜브 썸네일을 받아 data URI(base64)로. 이미 있으면 재사용(캐시)."""
+    if existing:
+        return existing
+    import base64
+    import urllib.request
+    for q in ("mqdefault", "hqdefault", "default"):
+        try:
+            with urllib.request.urlopen(f"https://i.ytimg.com/vi/{vid}/{q}.jpg", timeout=8) as r:
+                data = r.read()
+            if len(data) > 1200:                       # 회색 placeholder(작음) 거르기
+                return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+        except Exception:  # noqa: BLE001
+            continue
+    return ""
+
+
 def write_html(rows: list[dict], path: Path) -> None:
     """로컬에서 여는 피커: 썸네일 + 체크박스 + 선택 URL 복사.
     (로컬 파일이라 유튜브 썸네일이 그대로 뜬다)"""
@@ -330,13 +347,16 @@ def main(argv=None):
         lib_path = SOURCES / "library.json"
         merged = _merge_library(_load_library(lib_path), rows)
         merged.sort(key=lambda r: r.get("velocity", 0), reverse=True)
-        lib_path.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
         skip = _queued_or_done()
         fresh = [r for r in merged if r["id"] not in skip]      # 아직 안 고른 것만 피커에
+        # 상위 40개 썸네일을 base64 로 받아둔다(아티팩트가 외부 이미지를 못 불러오므로 데이터에 박음).
+        for r in fresh[:40]:
+            r["thumb_data"] = _thumb_b64(r["id"], r.get("thumb_data", ""))
+        lib_path.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
         write_html(fresh, SOURCES / "candidates.html")
-        # 클로드(클라우드)가 읽을 피드 — git 에 올려 '여기서 골라 큐에 넣기' 용(가벼운 메타만, 상위 40개)
+        # 클로드(클라우드)가 읽을 피드 — git 에 올려 폰 갤러리/채팅에서 고르기 용(썸네일 포함, 상위 40개)
         feed_fields = ("id", "url", "title", "channel", "views", "velocity",
-                       "duration_sec", "published", "kind")
+                       "duration_sec", "published", "kind", "thumb_data")
         feed = [{k: r.get(k) for k in feed_fields} for r in fresh[:40]]
         feed_path = ROOT / "clipper" / "library_feed.json"
         feed_path.write_text(json.dumps(feed, ensure_ascii=False, indent=1), encoding="utf-8")
