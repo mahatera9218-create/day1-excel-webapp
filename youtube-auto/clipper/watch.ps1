@@ -60,11 +60,12 @@ while ($true) {
   Pop-Location
   foreach ($l in $out) { if ("$l".Trim()) { Log "$l" } }
 
-  # 전사(번역요청)·완료표시 변동을 클로드에게 되돌려 push
-  git -C $Repo add -A -- $NeedsRel 2>$null
-  $dirty = git -C $Repo status --porcelain -- $NeedsRel
+  # 전사(번역요청)·완료표시·소스피드 변동을 클로드에게 되돌려 push
+  $Sync = @($NeedsRel, "youtube-auto/clipper/library_feed.json")
+  git -C $Repo add -A -- $Sync 2>$null
+  $dirty = git -C $Repo status --porcelain -- $Sync
   if ($dirty) {
-    git -C $Repo commit -q -m "clip: 전사/번역요청 동기화 (워처 자동)" 2>$null
+    git -C $Repo commit -q -m "clip: 전사/소스피드 동기화 (워처 자동)" 2>$null
     $po = (git -C $Repo push origin "HEAD:$Branch" 2>&1) -join " "
     if ($LASTEXITCODE -ne 0) {
       git -C $Repo pull --rebase origin $Branch -q 2>$null

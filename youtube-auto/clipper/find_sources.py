@@ -334,9 +334,16 @@ def main(argv=None):
         skip = _queued_or_done()
         fresh = [r for r in merged if r["id"] not in skip]      # 아직 안 고른 것만 피커에
         write_html(fresh, SOURCES / "candidates.html")
+        # 클로드(클라우드)가 읽을 피드 — git 에 올려 '여기서 골라 큐에 넣기' 용(가벼운 메타만, 상위 40개)
+        feed_fields = ("id", "url", "title", "channel", "views", "velocity",
+                       "duration_sec", "published", "kind")
+        feed = [{k: r.get(k) for k in feed_fields} for r in fresh[:40]]
+        feed_path = ROOT / "clipper" / "library_feed.json"
+        feed_path.write_text(json.dumps(feed, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"\n[라이브러리] 총 {len(merged)}개(누적) · 신규수집 {len(rows)}개 · 피커에 {len(fresh)}개(미선택)")
         print(f"  라이브러리: {lib_path}")
         print(f"  리뷰      : {SOURCES / 'candidates.html'}  (브라우저로 열기)")
+        print(f"  피드(git) : {feed_path}  → 클로드가 읽어 채팅에서 고르게")
         return merged
 
     (SOURCES / "candidates.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
