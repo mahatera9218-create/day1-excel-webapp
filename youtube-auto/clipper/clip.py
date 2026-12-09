@@ -143,7 +143,8 @@ def download(url: str, dest: Path):
     if not mp4.exists():
         subprocess.run([
             sys.executable, "-m", "yt_dlp",
-            "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b",
+            # 최상 1080p(코덱 무관: VP9/AV1 포함) + 최상 오디오 → mp4 로 머지. mp4 코덱만 받던 것보다 선명.
+            "-f", "bv*[height<=1080]+ba/bv*[height<=1080]/b[height<=1080]/b",
             "--merge-output-format", "mp4", "--no-playlist",
             "--write-info-json", "--write-comments",
             "--extractor-args", "youtube:comment_sort=top;max_comments=60",
@@ -267,18 +268,24 @@ def render(mp4: Path, t0: float, t1: float, entries: list[dict], title: str,
     _write_ass(entries, title, dur, dest / "caps.ass", template=template)
 
     if template:
-        # 영상을 전체화면(9:16)으로 꽉 채우고, 상단에만 네이비 밴드를 덮어 볼드 제목.
-        #  → 하단 텍스트 없음. 상단만 꽉 차는 깔끔한 룩.
+        # 블러 배경 채우기: 소스 영상 '전체'를 선명하게(확대 없이) 중앙에 넣고,
+        # 위·아래 빈 공간은 같은 영상을 꽉 채워 흐리게 깐 배경으로 채운다.
+        #  → 3.5배 확대가 없어 선명하고, 그림이 잘리지 않는다. 상단 네이비 제목 밴드 유지.
         fc = (
-            f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"crop={w}:{h},"
-            f"drawbox=x=0:y=0:w={w}:h={TOP_H}:color={TOP_COLOR}:t=fill,"
+            "[0:v]split=2[bg][fg];"
+            # 배경: 꽉 채운 뒤 강하게 블러
+            f"[bg]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={w}:{h},gblur=sigma=22[bgb];"
+            # 전경: 프레임 안에 '전체'가 들어오도록 축소만(확대 최소화)
+            f"[fg]scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos[fgs];"
+            "[bgb][fgs]overlay=(W-w)/2:(H-h)/2[cmp];"
+            f"[cmp]drawbox=x=0:y=0:w={w}:h={TOP_H}:color={TOP_COLOR}:t=fill,"
             f"subtitles=caps.ass:fontsdir=.,format=yuv420p[v]"
         )
         _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4),
               "-filter_complex", fc, "-map", "[v]", "-map", "0:a?",
               "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",     # 소스마다 제각각인 음량을 유튜브 기준(-14 LUFS)으로 균일화
-              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+              "-c:v", "libx264", "-preset", "fast", "-crf", "18",   # 화질 개선(crf 20→18, 선명도↑)
               "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
     else:
         chain = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
