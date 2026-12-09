@@ -11,6 +11,12 @@ jobs.jsonl 한 줄 = 하나의 작업(JSON):
 ksubs: 한국어 번역 자막(영어 자막 '바로 위'에 네이비 박스+흰 볼드로 깔림).
   클로드가 전사를 보고 번역해 채워 넣는다. 없으면 상단 제목만 렌더.
 같은 영상이라도 hook/seconds/ksubs 등이 바뀌면 재렌더한다(캐시된 다운로드는 재사용).
+
+완료 판정:
+  - 렌더 완료 표시: dest/.jobsig (내용 = 작업 시그니처)
+  - 업로드 완료 표시: uploaded/<vid>.json (git 동기화 → 클라우드가 목록 정리)
+  업로드가 필요한 작업은 '업로드 마커'가 생겨야 완료로 친다. 렌더만 되고 업로드가
+  실패했으면(예: 인증 누락) 다음 실행에서 재렌더 없이 업로드만 재시도한다.
 """
 import hashlib
 import json
@@ -76,6 +82,26 @@ def _cleanup(dest) -> None:
                 pass
 
 
+def _do_upload(job: dict, out: Path, info: dict, vid: str, channel: str, hook: str) -> str:
+    """short.mp4 를 비공개 업로드하고 완료 마커를 남긴다. 업로드된 youtube id 반환."""
+    from clipper import clip, channels_cfg
+    title = job.get("yt_title") or (hook or "").replace("\n", " ").strip()
+    tags = job.get("yt_tags") or channels_cfg.get(channel).get("tags")
+    vid_id = clip.upload_private(out, info, channel,
+                                 title=title, tags=tags,
+                                 desc=job.get("yt_desc", ""))
+    try:                                  # 완료 마커(git 동기화) — 클라우드가 pick 완료/목록정리
+        UPLOADED.mkdir(parents=True, exist_ok=True)
+        (UPLOADED / f"{vid}.json").write_text(json.dumps({
+            "vid": vid, "channel": channel, "yt_id": vid_id,
+            "yt_url": f"https://youtu.be/{vid_id}",
+            "title": title, "ts": int(time.time() * 1000),
+        }, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    return vid_id
+
+
 def process(job: dict) -> str:
     from clipper import clip, channels_cfg
     url = job["url"]
@@ -86,11 +112,27 @@ def process(job: dict) -> str:
     sig = _sig(job)
     marker = dest / ".jobsig"
     out = dest / "short.mp4"
-    if out.exists() and marker.exists() and marker.read_text().strip() == sig:
-        return ""   # 이미 처리됨 — 로그 조용히(빈 문자열은 기록 안 함)
+    up_marker = UPLOADED / f"{vid}.json"
+    hook = job.get("hook", "")
+
+    rendered = out.exists() and marker.exists() and marker.read_text().strip() == sig
+    if rendered and (not job.get("upload") or up_marker.exists()):
+        return ""   # 완전히 끝남(렌더됨 + 업로드 불필요 or 이미 업로드) — 조용히 건너뜀
+
+    if rendered and job.get("upload") and not up_marker.exists():
+        # 렌더는 끝났고 업로드만 남음(이전 업로드 실패 등) → 재렌더 없이 업로드만 재시도
+        try:
+            _, info = clip.download(url, dest)        # 캐시 재사용(메타데이터용)
+        except Exception:  # noqa: BLE001
+            info = {}
+        try:
+            vid_id = _do_upload(job, out, info, vid, channel, hook)
+            _cleanup(dest)
+            return f"완성 [{channel}] {vid}  → 업로드 비공개 https://youtu.be/{vid_id} (업로드 재시도)"
+        except Exception as e:  # noqa: BLE001
+            return f"업로드 실패 [{channel}] {vid}: {e}"
 
     seconds = float(job.get("seconds", 25))
-    hook = job.get("hook", "")
     template = not job.get("fill", False)
 
     mp4, info = clip.download(url, dest)
@@ -136,22 +178,9 @@ def process(job: dict) -> str:
     uploaded = False
     if job.get("upload"):
         try:
-            title = job.get("yt_title") or (hook or "").replace("\n", " ").strip()
-            tags = job.get("yt_tags") or channels_cfg.get(channel).get("tags")
-            vid_id = clip.upload_private(out, info, channel,
-                                         title=title, tags=tags,
-                                         desc=job.get("yt_desc", ""))
+            vid_id = _do_upload(job, out, info, vid, channel, hook)
             line += f"  → 업로드 비공개 https://youtu.be/{vid_id}"
             uploaded = True
-            try:                                  # 완료 마커(git 동기화) — 클라우드가 pick 완료/목록정리
-                UPLOADED.mkdir(parents=True, exist_ok=True)
-                (UPLOADED / f"{vid}.json").write_text(json.dumps({
-                    "vid": vid, "channel": channel, "yt_id": vid_id,
-                    "yt_url": f"https://youtu.be/{vid_id}",
-                    "title": title, "ts": int(time.time() * 1000),
-                }, ensure_ascii=False), encoding="utf-8")
-            except Exception:  # noqa: BLE001
-                pass
         except Exception as e:  # noqa: BLE001
             line += f"  (업로드 실패: {e})"
     if uploaded or not job.get("upload"):
