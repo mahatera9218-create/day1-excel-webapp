@@ -20,6 +20,13 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+# 윈도우 기본 콘솔(cp949)에 이모지/한글을 찍다 죽지 않게 — 로그를 UTF-8로.
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
 ROOT = Path(__file__).resolve().parent.parent          # youtube-auto
 SOURCES = ROOT / "sources"
 sys.path.insert(0, str(ROOT))
