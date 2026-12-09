@@ -42,6 +42,17 @@ while ($true) {
     git -C $Repo reset --hard "origin/$Branch" -q 2>$null   # sources/ 는 .gitignore 라 안 지워짐
   } catch { Log "git 갱신 실패(네트워크?) — 계속" }
 
+  # 채널 기본설정(키워드/국가/언어/설명) 1회 적용 — 성공하면 마커 남겨 다신 안 함
+  $SetupDone = "$Base\clipper-channel-setup.done"
+  if (-not (Test-Path $SetupDone)) {
+    Push-Location $YT
+    $co = & $PY -m clipper.channel_setup 2>&1
+    Pop-Location
+    $ok = $false
+    foreach ($l in $co) { if ("$l".Trim()) { Log "$l"; if ("$l" -match '완료') { $ok = $true } } }
+    if ($ok) { New-Item -ItemType File -Path $SetupDone -Force | Out-Null }
+  }
+
   # 소스 자동 수집(쿨다운: $SourceEveryHours 시간마다 1회). 라이브러리에 누적 → candidates.html 갱신.
   $needSrc = (-not (Test-Path $Lib)) -or `
              (((Get-Date) - (Get-Item $Lib).LastWriteTime).TotalHours -ge $SourceEveryHours)
