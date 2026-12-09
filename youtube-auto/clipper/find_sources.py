@@ -305,6 +305,37 @@ def _merge_library(lib: dict, rows: list[dict], keep_days: int = 60) -> list[dic
     return merged
 
 
+def _git_push_feed(feed_path: Path) -> None:
+    """피드를 레포에 commit+push. 수동 실행이든 워처든 바로 origin 에 올라가게.
+    (워처는 매 루프 reset --hard 하므로, 안 올리면 다음 루프에 날아간다.)"""
+    import subprocess
+    repo = ROOT.parent                                  # day1-excel-webapp
+    rel = str(feed_path.relative_to(repo))
+    def git(*a, **k):
+        return subprocess.run(["git", "-C", str(repo), *a],
+                              capture_output=True, text=True, **k)
+    try:
+        git("add", rel)
+        if git("diff", "--cached", "--quiet").returncode == 0:
+            print("[피드] 변경 없음 — push 생략")
+            return
+        git("commit", "-m", "sources: 소스 피드 갱신(자동)")
+        for i in range(4):
+            if git("push", "origin", "HEAD").returncode == 0:
+                print("[피드] push 완료 →", rel)
+                return
+            git("fetch", "origin", "-q")
+            # 피드만 올리는 커밋이라 리베이스로 충돌 없이 얹힌다
+            br = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+            if git("rebase", f"origin/{br}").returncode != 0:
+                git("rebase", "--abort")
+            import time
+            time.sleep(2 * (i + 1))
+        print("[피드] push 실패 — 다음 수집 때 재시도됨")
+    except Exception as e:  # noqa: BLE001
+        print(f"[피드] push 중 오류(무시): {e}")
+
+
 def _queued_or_done() -> set:
     """이미 큐에 넣었거나(=jobs.jsonl) 이미 만든(short.mp4 존재) 영상 id — 피커에서 뺀다."""
     done = set()
@@ -363,7 +394,8 @@ def main(argv=None):
         print(f"\n[라이브러리] 총 {len(merged)}개(누적) · 신규수집 {len(rows)}개 · 피커에 {len(fresh)}개(미선택)")
         print(f"  라이브러리: {lib_path}")
         print(f"  리뷰      : {SOURCES / 'candidates.html'}  (브라우저로 열기)")
-        print(f"  피드(git) : {feed_path}  → 클로드가 읽어 채팅에서 고르게")
+        print(f"  피드(git) : {feed_path}  → 클로드가 읽어 앱/채팅에서 고르게")
+        _git_push_feed(feed_path)                       # 바로 origin 에 올린다
         return merged
 
     (SOURCES / "candidates.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
