@@ -68,28 +68,33 @@ def process(job: dict) -> str:
     template = not job.get("fill", False)
 
     mp4, info = clip.download(url, dest)
-    tr = clip.transcribe(mp4, dest)
     if job.get("t0") is not None:                 # 구간 직접 지정(번역 정렬 보장)
         t0 = float(job["t0"])
         t1 = float(job.get("t1", t0 + seconds))
     else:
-        t0, t1 = clip.pick_highlight(mp4, dest, seconds)
+        t0, t1 = clip.pick_highlight(mp4, dest, seconds)   # 먼저 구간 선택(빠른 오디오 스캔)
+    dur = t1 - t0
 
     ksubs = job.get("ksubs") or []
-    # 템플릿인데 한국어 자막이 아직 없으면: 전사(영어)를 번역요청으로 남기고(=커밋 대상)
+    # 템플릿인데 한국어 자막이 아직 없으면: 그 구간만 전사(영어)를 번역요청으로 남기고(=커밋 대상)
     # 제목만 깔린 미리보기를 렌더. 번역(ksubs)이 들어오면 자동으로 다시 렌더된다.
     if template and not ksubs and not job.get("no_translate"):
+        tr = clip.transcribe_window(mp4, dest, t0, t1)     # 구간만 전사(0초 기준)
         NEEDS.mkdir(parents=True, exist_ok=True)
         req = {"url": url, "vid": vid, "hook": hook, "seconds": seconds,
                "t0": round(t0, 2), "t1": round(t1, 2),
                "title": info.get("title", ""), "views": info.get("view_count"),
-               "english": _english_window(tr, t0, t1)}
+               "english": _english_window(tr, 0.0, dur)}
         (NEEDS / f"{vid}.json").write_text(
             json.dumps(req, ensure_ascii=False, indent=1), encoding="utf-8")
         clip.render(mp4, t0, t1, [], hook, out, dest, template=True)   # 제목만 미리보기
         return f"번역대기 {vid}  [{t0:.0f}~{t1:.0f}s]  전사 {len(req['english'])}문장 → needs_translation/{vid}.json 커밋"
 
-    entries = ksubs if template else clip.build_captions(tr, t0, t1)
+    if template:
+        entries = ksubs                           # 번역 들어옴 → 전사 불필요
+    else:
+        tr = clip.transcribe_window(mp4, dest, t0, t1)
+        entries = clip.build_captions(tr, 0.0, dur)
     clip.render(mp4, t0, t1, entries, hook, out, dest, template=template)
     dest.mkdir(parents=True, exist_ok=True)
     marker.write_text(sig)

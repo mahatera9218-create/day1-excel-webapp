@@ -116,11 +116,19 @@ def _probe(path) -> float:
         return 0.0
 
 
-def _audio16k(mp4: Path, dest: Path) -> tuple[np.ndarray, int]:
-    """16kHz 모노 float32(-1~1) 오디오. whisper 에 배열로 직접 넘겨 PyAV 디코더를 우회한다."""
-    wav = dest / "audio.wav"
+def _audio16k(mp4: Path, dest: Path, t0: float | None = None,
+              t1: float | None = None) -> tuple[np.ndarray, int]:
+    """16kHz 모노 float32(-1~1) 오디오. whisper 에 배열로 직접 넘겨 PyAV 디코더를 우회한다.
+    t0/t1 을 주면 그 구간만 뽑는다(긴 원본 전체를 전사하지 않도록)."""
+    if t0 is None:
+        wav = dest / "audio.wav"
+        args = ["-i", str(mp4), "-ac", "1", "-ar", "16000", "-vn", str(wav)]
+    else:
+        wav = dest / f"audio_{t0:.2f}_{t1:.2f}.wav"
+        args = ["-ss", f"{t0:.3f}", "-t", f"{max(0.1, t1 - t0):.3f}", "-i", str(mp4),
+                "-ac", "1", "-ar", "16000", "-vn", str(wav)]
     if not wav.exists():
-        _run(["-i", str(mp4), "-ac", "1", "-ar", "16000", "-vn", str(wav)])
+        _run(args)
     with wave.open(str(wav), "rb") as w:
         sr = w.getframerate()
         a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
@@ -148,12 +156,9 @@ def download(url: str, dest: Path):
 
 
 # ---------------------------------------------------------------- 2) 전사
-def transcribe(mp4: Path, dest: Path) -> dict:
-    tj = dest / "transcript.json"
-    if tj.exists():
-        return json.loads(tj.read_text(encoding="utf-8"))
+def _run_whisper(audio: np.ndarray) -> dict:
+    """오디오 배열을 whisper small 로 전사(단어 타임스탬프 포함)."""
     from faster_whisper import WhisperModel
-    audio, _ = _audio16k(mp4, dest)                       # av 우회: 배열로 직접 전달
     # 기본 CPU(외부 DLL 불필요). GPU 는 CLIP_DEVICE=cuda 로 opt-in (cuBLAS/cuDNN 필요).
     want = os.environ.get("CLIP_DEVICE", "cpu").lower()
     attempts = [("cuda", "float16"), ("cpu", "int8")] if want == "cuda" else [("cpu", "int8")]
@@ -168,13 +173,34 @@ def transcribe(mp4: Path, dest: Path) -> dict:
                 for w in (s.words or []):
                     words.append({"start": w.start, "end": w.end, "word": w.word})
             print(f"[전사] whisper small on {dev} ({len(segments)}문장)")
-            data = {"language": info.language, "segments": segments, "words": words}
-            tj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-            return data
+            return {"language": info.language, "segments": segments, "words": words}
         except Exception as e:  # noqa: BLE001
             last = e
             print(f"[전사] {dev} 실패: {e}; 다음 장치로")
     raise SystemExit(f"[오류] 전사 실패: {last}")
+
+
+def transcribe(mp4: Path, dest: Path) -> dict:
+    """원본 전체 전사(캐시). 긴 영상엔 transcribe_window 를 권장."""
+    tj = dest / "transcript.json"
+    if tj.exists():
+        return json.loads(tj.read_text(encoding="utf-8"))
+    audio, _ = _audio16k(mp4, dest)                       # av 우회: 배열로 직접 전달
+    data = _run_whisper(audio)
+    tj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return data
+
+
+def transcribe_window(mp4: Path, dest: Path, t0: float, t1: float) -> dict:
+    """하이라이트 구간 [t0,t1] 만 전사한다 — 타임스탬프는 '클립 0초 기준'.
+    긴 원본 전체를 전사하지 않아 속도가 영상 길이와 거의 무관해진다(구간별 캐시)."""
+    tj = dest / f"transcript_{t0:.2f}_{t1:.2f}.json"
+    if tj.exists():
+        return json.loads(tj.read_text(encoding="utf-8"))
+    audio, _ = _audio16k(mp4, dest, t0, t1)               # 구간만 추출 → 0초 기준
+    data = _run_whisper(audio)
+    tj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return data
 
 
 # ---------------------------------------------------------------- 3) 하이라이트
@@ -304,9 +330,9 @@ def main(argv=None):
     print(f"== 소스 {vid} ==")
     mp4, info = download(a.url, dest)
     print(f"[다운로드] {mp4.name}  ({info.get('view_count','?')} views)  {info.get('title','')[:50]}")
-    tr = transcribe(mp4, dest)
-    t0, t1 = pick_highlight(mp4, dest, a.seconds)
-    print(f"[하이라이트] {t0:.1f}s ~ {t1:.1f}s (길이 {t1 - t0:.1f}s)")
+    t0, t1 = pick_highlight(mp4, dest, a.seconds)          # 먼저 구간 선택(빠른 오디오 스캔)
+    dur = t1 - t0
+    print(f"[하이라이트] {t0:.1f}s ~ {t1:.1f}s (길이 {dur:.1f}s)")
     template = not a.fill
     # 템플릿 모드: 제목 + (있으면)한국어 번역자막. --fill 이면 자동 영어자막을 영상 위에 겹침.
     if template:
@@ -315,7 +341,8 @@ def main(argv=None):
             entries = json.loads(Path(a.ksubs).read_text(encoding="utf-8"))
             print(f"[자막] 한국어 번역 {len(entries)}개 (영어자막 위)")
     else:
-        entries = [] if a.no_captions else build_captions(tr, t0, t1)
+        tr = transcribe_window(mp4, dest, t0, t1)          # 그 구간만 전사(0초 기준)
+        entries = [] if a.no_captions else build_captions(tr, 0.0, dur)
         print(f"[자막] {len(entries)}개" + (" (생략)" if a.no_captions else ""))
     out = dest / "short.mp4"
     render(mp4, t0, t1, entries, a.hook, out, dest, template=template)
