@@ -1,11 +1,19 @@
 {
  "world": {
   "label": "사건사고",
-  "name": "해외 충격영상",
+  "name": "충격영상 언컷",
   "market": "kr",
   "lang": "ko",
   "country": "KR",
-  "tags": ["해외영상", "해외반응", "실화", "사건사고", "해외쇼츠", "충격영상", "쇼츠"],
+  "tags": [
+   "해외영상",
+   "해외반응",
+   "실화",
+   "사건사고",
+   "해외쇼츠",
+   "충격영상",
+   "쇼츠"
+  ],
   "queries": [
    "dashcam crash compilation",
    "police chase bodycam",
@@ -18,11 +26,19 @@
  },
  "animals": {
   "label": "Animals",
-  "name": "Wild Animals",
+  "name": "Wild Uncut",
   "market": "global",
   "lang": "en",
   "country": "US",
-  "tags": ["animals", "wildlife", "caughtoncamera", "animalrescue", "shorts", "viral", "wildanimals"],
+  "tags": [
+   "animals",
+   "wildlife",
+   "caughtoncamera",
+   "animalrescue",
+   "shorts",
+   "viral",
+   "wildanimals"
+  ],
   "queries": [
    "wild animal attack caught on camera",
    "animal rescue caught on camera",
@@ -35,11 +51,19 @@
  },
  "sports": {
   "label": "Sports",
-  "name": "Crazy Sports",
+  "name": "Sports Uncut",
   "market": "global",
   "lang": "en",
   "country": "US",
-  "tags": ["sports", "sportsmoments", "caughtoncamera", "insane", "shorts", "viral", "highlights"],
+  "tags": [
+   "sports",
+   "sportsmoments",
+   "caughtoncamera",
+   "insane",
+   "shorts",
+   "viral",
+   "highlights"
+  ],
   "queries": [
    "craziest sports moments caught on camera",
    "sports brawl fight caught on camera",
@@ -52,11 +76,19 @@
  },
  "fails": {
   "label": "Fails",
-  "name": "Epic Fails",
+  "name": "Fails Uncut",
   "market": "global",
   "lang": "en",
   "country": "US",
-  "tags": ["fails", "funny", "instantkarma", "caughtoncamera", "shorts", "viral", "funnyfails"],
+  "tags": [
+   "fails",
+   "funny",
+   "instantkarma",
+   "caughtoncamera",
+   "shorts",
+   "viral",
+   "funnyfails"
+  ],
   "queries": [
    "instant karma caught on camera",
    "funny fails caught on camera",
@@ -69,11 +101,19 @@
  },
  "disaster": {
   "label": "Disaster",
-  "name": "Natural Disasters",
+  "name": "Nature Uncut",
   "market": "global",
   "lang": "en",
   "country": "US",
-  "tags": ["naturaldisaster", "tornado", "flood", "caughtoncamera", "shorts", "viral", "weather"],
+  "tags": [
+   "naturaldisaster",
+   "tornado",
+   "flood",
+   "caughtoncamera",
+   "shorts",
+   "viral",
+   "weather"
+  ],
   "queries": [
    "tornado caught on camera",
    "flash flood caught on camera",
