@@ -320,7 +320,8 @@ def _git_push_feed(feed_path: Path) -> None:
     rel = str(feed_path.relative_to(repo))
     def git(*a, **k):
         return subprocess.run(["git", "-C", str(repo), *a],
-                              capture_output=True, text=True, **k)
+                              capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", **k)
     try:
         git("add", rel)
         if git("diff", "--cached", "--quiet").returncode == 0:
