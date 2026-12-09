@@ -47,7 +47,7 @@ def _english_window(tr: dict, t0: float, t1: float) -> list[dict]:
 def _sig(job: dict) -> str:
     key = json.dumps({k: job.get(k) for k in
                       ("hook", "seconds", "upload", "fill", "ksubs", "t0", "t1",
-                       "yt_title", "yt_tags", "yt_desc")},
+                       "yt_title", "yt_tags", "yt_desc", "rev")},   # rev: 강제 재렌더용
                      sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
 

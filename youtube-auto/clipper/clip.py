@@ -79,7 +79,7 @@ def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
     if template:
         styles = (
             # 제목: 상단 밴드 안. Black Han Sans(두꺼움) 흰색 큰 글씨, 0~dur 고정. Alignment 8(상단중앙)
-            "Style: Title,Black Han Sans,92,&H00FFFFFF,&H00101828,&H00101828,0,0,0,0,100,100,0,0,1,8,0,8,60,60,46,1\n"
+            "Style: Title,Black Han Sans,86,&H00FFFFFF,&H00101828,&H00101828,0,0,0,0,100,100,0,0,1,8,0,8,60,60,150,1\n"
             # 한국어 자막: 영어 자막 바로 위. 제목과 같은 두꺼운 폰트(Black Han Sans) 흰색
             #   + 네이비 불투명 박스(BorderStyle 3, Outline=박스패딩). Black Han Sans 는 이미
             #   굵은 단일 웨이트라 Bold=0. OutlineColour=&H003E2116 (네이비), MarginV 850 ≈ 영어자막 위.
@@ -221,7 +221,7 @@ def build_captions(tr: dict, t0: float, t1: float) -> list[dict]:
 
 # ---------------------------------------------------------------- 5) 렌더
 # 템플릿 레이아웃(세로 1080x1920): [상단 밴드=우리 제목][가운데=소스 영상][하단 밴드=우리 자막]
-TOP_H = 280            # 상단 제목 밴드 높이
+TOP_H = 360            # 상단 제목 밴드 높이(폰 상태바 안전영역 확보 위해 키움)
 TOP_COLOR = "0x16213E"  # 상단 밴드(진한 네이비)
 
 
