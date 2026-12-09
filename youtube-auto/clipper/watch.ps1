@@ -49,20 +49,31 @@ while ($true) {
     git -C $Repo reset --hard "origin/$Branch" -q 2>$null   # sources/ is gitignored so it is not wiped
   } catch { Log "git update failed (network?) - continuing" }
 
-  # collect sources for all channels (collect_all actually collects at most once/day per channel to save quota)
-  if (((Get-Date) - $lastCollect).TotalHours -ge $CollectEveryHours) {
-    $lastCollect = Get-Date
-    Log "source collection check (all channels)..."
-    Push-Location $YT
-    $so = & $PY -m clipper.collect_all 2>&1
-    Pop-Location
-    foreach ($l in $so) { if ("$l".Trim() -match 'collect|feed|push|fail|Error|error') { Log "$l" } }
-  }
-
+  # 1) process the job queue FIRST so uploads are never blocked by collection
   Push-Location $YT
   $out = & $PY -m clipper.run_jobs 2>&1
   Pop-Location
   foreach ($l in $out) { if ("$l".Trim()) { Log "$l" } }
+
+  # 2) collect sources (once/hour), time-boxed in a background job so a hang can't stall uploads
+  if (((Get-Date) - $lastCollect).TotalHours -ge $CollectEveryHours) {
+    $lastCollect = Get-Date
+    Log "source collection check (all channels)..."
+    $job = Start-Job -ScriptBlock {
+      param($py, $yt)
+      $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+      Set-Location $yt
+      & $py -m clipper.collect_all 2>&1
+    } -ArgumentList $PY, $YT
+    if (Wait-Job $job -Timeout 300) {
+      $so = Receive-Job $job
+      foreach ($l in $so) { if ("$l".Trim() -match 'collect|feed|push|fail|Error|error') { Log "$l" } }
+    } else {
+      Log "source collection timed out (>300s) - skipped this cycle"
+      Stop-Job $job 2>$null
+    }
+    Remove-Job $job -Force 2>$null
+  }
 
   # push transcripts (translation requests) and completion markers back to Claude
   $Sync = @($NeedsRel, $FeedsRel, $UpRel)
