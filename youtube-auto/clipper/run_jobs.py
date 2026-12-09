@@ -15,6 +15,7 @@ ksubs: 한국어 번역 자막(영어 자막 '바로 위'에 네이비 박스+�
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 
 # 윈도우 기본 콘솔(cp949)에 원제목 이모지(🌊 등)를 찍다 죽지 않게 — 로그를 UTF-8로.
@@ -29,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 HERE = Path(__file__).resolve().parent
 JOBS = HERE / "jobs.jsonl"
 NEEDS = HERE / "needs_translation"      # 워처가 전사(영어)를 여기 남기면 클로드가 번역해 ksubs 로 되돌림
+UPLOADED = HERE / "uploaded"            # 업로드 성공 마커(git 동기화) → 클라우드가 완료 반영/목록 정리
 
 
 def _vid(url: str) -> str:
@@ -141,6 +143,15 @@ def process(job: dict) -> str:
                                          desc=job.get("yt_desc", ""))
             line += f"  → 업로드 비공개 https://youtu.be/{vid_id}"
             uploaded = True
+            try:                                  # 완료 마커(git 동기화) — 클라우드가 pick 완료/목록정리
+                UPLOADED.mkdir(parents=True, exist_ok=True)
+                (UPLOADED / f"{vid}.json").write_text(json.dumps({
+                    "vid": vid, "channel": channel, "yt_id": vid_id,
+                    "yt_url": f"https://youtu.be/{vid_id}",
+                    "title": title, "ts": int(time.time() * 1000),
+                }, ensure_ascii=False), encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
         except Exception as e:  # noqa: BLE001
             line += f"  (업로드 실패: {e})"
     if uploaded or not job.get("upload"):

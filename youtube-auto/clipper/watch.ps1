@@ -13,6 +13,7 @@ $YT   = "$Repo\youtube-auto"
 $Branch = "claude/bold-bell-jsdzuw"
 $NeedsRel = "youtube-auto/clipper/needs_translation"
 $FeedsRel = "youtube-auto/clipper/feeds"
+$UpRel    = "youtube-auto/clipper/uploaded"           # upload-complete markers (synced back to Claude)
 $Log = "$Base\clipper-watcher.log"
 function Log($m) {
   $line = "{0}  {1}" -f (Get-Date -Format "MM-dd HH:mm:ss"), $m
@@ -64,7 +65,7 @@ while ($true) {
   foreach ($l in $out) { if ("$l".Trim()) { Log "$l" } }
 
   # push transcripts (translation requests) and completion markers back to Claude
-  $Sync = @($NeedsRel, $FeedsRel)
+  $Sync = @($NeedsRel, $FeedsRel, $UpRel)
   git -C $Repo add -A -- $Sync 2>$null
   $dirty = git -C $Repo status --porcelain -- $Sync
   if ($dirty) {

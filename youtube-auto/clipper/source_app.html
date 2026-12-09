@@ -142,7 +142,7 @@ function chOf(s){return s.source_channel||"world";}
 function pickId(ch,vid){return ch+"__"+vid;}
 function showToast(m){toastEl.textContent=m;toastEl.classList.add('show');clearTimeout(showToast._t);showToast._t=setTimeout(()=>toastEl.classList.remove('show'),2600);}
 
-function countFor(key){let n=0;for(const s of sources.values())if(chOf(s)===key)n++;return n;}
+function countFor(key){let n=0;for(const s of sources.values())if(chOf(s)===key&&!picks.has(pickId(key,s.id)))n++;return Math.min(n,5);}
 
 function renderTabs(){
   tabsEl.innerHTML=CHANNELS.map(c=>{
@@ -154,9 +154,10 @@ function renderTabs(){
 function render(){
   renderTabs();
   if(!loadedSources)return;
-  const items=[...sources.values()].filter(s=>chOf(s)===active);
-  items.sort((a,b)=>(Number(b.velocity)||Number(b.views)||0)-(Number(a.velocity)||Number(a.views)||0));
-  items.sort((a,b)=>(picks.has(pickId(active,a.id))?1:0)-(picks.has(pickId(active,b.id))?1:0));
+  const items=[...sources.values()]
+    .filter(s=>chOf(s)===active && !picks.has(pickId(active,s.id)))   // 이미 큐/완료된 건 목록에서 제외
+    .sort((a,b)=>(Number(b.views)||0)-(Number(a.views)||0))           // 조회수 내림차순
+    .slice(0,5);                                                      // 상위 5개만
 
   hintEl.textContent="고른 영상에 한국어 자막·제목이 자동으로 붙어요. 탭해서 고른 뒤 큐에 보내기.";
 
