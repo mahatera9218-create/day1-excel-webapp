@@ -1,0 +1,229 @@
+<title>짜집기 소스</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="해외 짜집기 영상 소스를 고르는 모바일 화면. 자동 수집된 유튜브 쇼츠 소스를 썸네일 그리드로 보여주고, 탭해서 고른 뒤 큐로 보낸다. 조회수·길이·채널이 카드에 표시되며, 고른 영상은 대기·작업중·완료 상태로 나타난다. 유튜브 스튜디오의 콘텐츠 목록과 비슷한 다크 테마 앱."><style>
+/* 레이아웃: 상단 고정 바 + 썸네일 그리드 + 하단 고정 액션바 (다크 퍼스트, 모바일 앱) */
+:root{
+  --bg:#0d0f14; --surface:#161a22; --surface-2:#1e232e; --line:#2a303c;
+  --fg:#f2f4f8; --muted:#9aa4b2; --accent:#ff4d4d; --accent-fg:#fff;
+  --ok:#36c26b; --wait:#f0a832; --go:#3d8bff;
+  --shadow:0 2px 10px rgba(0,0,0,.4);
+  color-scheme:dark;
+  --font:"Pretendard",system-ui,-apple-system,"Segoe UI",Roboto,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+}
+:root:not([data-theme="dark"]){
+  /* 밝은 테마를 쓰는 사람도 읽히게 */
+}
+@media (prefers-color-scheme:light){
+  :root:not([data-theme="dark"]){
+    --bg:#f4f6fa; --surface:#fff; --surface-2:#eef1f6; --line:#dce1ea;
+    --fg:#121620; --muted:#5a6476; --shadow:0 1px 6px rgba(20,30,50,.1);
+    color-scheme:light;
+  }
+}
+:root[data-theme="light"]{
+  --bg:#f4f6fa; --surface:#fff; --surface-2:#eef1f6; --line:#dce1ea;
+  --fg:#121620; --muted:#5a6476; --shadow:0 1px 6px rgba(20,30,50,.1);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--surface);z-index:20}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+/* 상단 바 */
+.topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:15;background:var(--surface);border-bottom:1px solid var(--line)}
+.topbar .wrap{display:flex;align-items:center;gap:10px;padding-block:12px}
+.brand{font-weight:800;font-size:17px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.brand .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.count{margin-left:auto;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* 콘텐츠 */
+main{padding-bottom:120px}
+main .wrap{padding-block:14px}
+.hint{color:var(--muted);font-size:13px;margin:0 0 14px;line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+@media (min-width:520px){.grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow);cursor:pointer;transition:transform .08s ease,border-color .12s ease;position:relative;user-select:none;-webkit-tap-highlight-color:transparent}
+.card:active{transform:scale(.98)}
+.card.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.card.taken{cursor:default;opacity:.62}
+.thumb{position:relative;aspect-ratio:9/16;background:var(--surface-2);overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb .noimg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
+.dur{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.8);color:#fff;font-size:11px;font-weight:600;padding:2px 6px;border-radius:6px;font-variant-numeric:tabular-nums}
+.check{position:absolute;left:8px;top:8px;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:700}
+.card.sel .check{background:var(--accent);border-color:var(--accent)}
+.badge{position:absolute;left:8px;top:8px;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;color:#fff}
+.badge.wait{background:var(--wait)}
+.badge.go{background:var(--go)}
+.badge.done{background:var(--ok)}
+.meta{padding:9px 10px 11px}
+.title{font-size:13px;font-weight:600;line-height:1.35;margin:0 0 5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sub{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.views{font-weight:700;color:var(--fg)}
+.fire{color:var(--accent);font-weight:700}
+
+/* 상태 화면 */
+.state{text-align:center;color:var(--muted);padding:60px 10px;line-height:1.6}
+.state .big{font-size:40px;margin-bottom:12px}
+.state b{color:var(--fg);display:block;font-size:16px;margin-bottom:6px}
+.spin{width:30px;height:30px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite;margin:0 auto 16px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+/* 하단 액션바 */
+.actionbar{position:fixed;left:0;right:0;bottom:0;z-index:18;background:var(--surface);border-top:1px solid var(--line)}
+.actionbar .wrap{padding-block:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center}
+.selinfo{font-size:13px;color:var(--muted)}
+.selinfo b{color:var(--fg)}
+.btn{margin-left:auto;background:var(--accent);color:var(--accent-fg);border:none;border-radius:11px;padding:13px 22px;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;transition:opacity .12s}
+.btn:disabled{opacity:.4;cursor:default}
+.btn:active:not(:disabled){opacity:.85}
+.clear{background:none;border:none;color:var(--muted);font-family:inherit;font-size:13px;cursor:pointer;padding:8px;text-decoration:underline}
+.toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:11px 18px;border-radius:999px;font-size:13.5px;font-weight:700;box-shadow:var(--shadow);z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%;text-align:center}
+.toast.show{opacity:1}
+</style>
+
+<header class="topbar"><div class="wrap">
+  <span class="brand"><span class="dot"></span>짜집기 소스</span>
+  <span class="count" id="count"></span>
+</div></header>
+
+<main><div class="wrap">
+  <p class="hint" id="hint">자동 수집된 해외 영상이에요. 쓸 영상을 탭해서 고른 뒤 <b>큐에 보내기</b>를 누르면 자동으로 편집·자막·업로드돼요.</p>
+  <div class="grid" id="grid"></div>
+  <div class="state" id="state">
+    <div class="spin"></div>
+    <div>불러오는 중…</div>
+  </div>
+</div></main>
+
+<div class="actionbar" id="bar" hidden><div class="wrap">
+  <span class="selinfo"><b id="selN">0</b>개 선택</span>
+  <button class="clear" id="clearBtn">선택 해제</button>
+  <button class="btn" id="sendBtn">큐에 보내기</button>
+</div></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const grid=document.getElementById('grid');
+const stateEl=document.getElementById('state');
+const countEl=document.getElementById('count');
+const barEl=document.getElementById('bar');
+const selNEl=document.getElementById('selN');
+const sendBtn=document.getElementById('sendBtn');
+const clearBtn=document.getElementById('clearBtn');
+const toastEl=document.getElementById('toast');
+
+const sources=new Map();   // id -> data
+const picks=new Map();     // id -> {status}
+const selected=new Set();  // locally chosen, not yet sent
+let db=null, writable=true, loadedSources=false, loadedPicks=false, staleTimer=null;
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function fmtViews(n){n=Number(n)||0; if(n>=1e8)return (n/1e8).toFixed(1).replace(/\.0$/,'')+'억'; if(n>=1e4)return (n/1e4).toFixed(0)+'만'; return n.toLocaleString('ko');}
+function fmtDur(s){s=Math.round(Number(s)||0); const m=Math.floor(s/60), r=s%60; return m+':'+String(r).padStart(2,'0');}
+function showToast(msg){toastEl.textContent=msg; toastEl.classList.add('show'); clearTimeout(showToast._t); showToast._t=setTimeout(()=>toastEl.classList.remove('show'),2600);}
+
+function render(){
+  const items=[...sources.values()];
+  // 급상승/조회수 높은 순, 이미 처리된 건 뒤로
+  items.sort((a,b)=>{
+    const pa=picks.has(a.id)?1:0, pb=picks.has(b.id)?1:0;
+    if(pa!==pb)return pa-pb;
+    return (Number(b.velocity)||Number(b.views)||0)-(Number(a.velocity)||Number(a.views)||0);
+  });
+
+  if(!loadedSources){return;} // 아직 첫 스냅샷 전
+  stateEl.hidden = items.length>0;
+  if(items.length===0){
+    stateEl.innerHTML='<div class="big">📡</div><b>소스 수집 중</b>워처가 조건에 맞는 해외 영상을<br>모으면 여기에 떠요. (보통 12시간마다 수집)';
+  }
+  countEl.textContent = items.length? items.length+'개 소스' : '';
+
+  grid.innerHTML = items.map(s=>{
+    const pk=picks.get(s.id);
+    const isSel=selected.has(s.id);
+    const thumb = s.thumb_data ? `<img src="${esc(s.thumb_data)}" alt="" loading="lazy">` : `<div class="noimg">미리보기 없음</div>`;
+    let corner;
+    if(pk){
+      const st=pk.status||'대기';
+      const cls = st==='완료'?'done':(st==='큐'?'go':'wait');
+      const label = st==='완료'?'완료':(st==='큐'?'작업중':'대기');
+      corner=`<span class="badge ${cls}">${label}</span>`;
+    }else{
+      corner=`<span class="check">${isSel?'✓':''}</span>`;
+    }
+    const fire = (Number(s.velocity)||0) >= 1e6 ? `<span class="fire">🔥급상승</span>` : '';
+    return `<div class="card ${isSel?'sel':''} ${pk?'taken':''}" data-id="${esc(s.id)}">
+      <div class="thumb">${thumb}<span class="dur">${fmtDur(s.duration_sec)}</span>${corner}</div>
+      <div class="meta">
+        <p class="title">${esc(s.title||'제목 없음')}</p>
+        <div class="sub"><span class="views">${fmtViews(s.views)}</span>${s.channel?'· '+esc(s.channel):''} ${fire}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  selNEl.textContent=selected.size;
+  barEl.hidden = selected.size===0;
+  sendBtn.disabled = selected.size===0 || !writable;
+  sendBtn.textContent = writable? '큐에 보내기' : '보기 전용';
+}
+
+grid.addEventListener('click',e=>{
+  const card=e.target.closest('.card'); if(!card)return;
+  const id=card.dataset.id;
+  if(picks.has(id)){ showToast('이미 큐에 보낸 영상이에요'); return; }
+  if(selected.has(id))selected.delete(id); else selected.add(id);
+  render();
+});
+clearBtn.addEventListener('click',()=>{selected.clear();render();});
+
+sendBtn.addEventListener('click',async()=>{
+  if(!db||selected.size===0)return;
+  sendBtn.disabled=true;
+  const ids=[...selected];
+  let ok=0;
+  for(const id of ids){
+    const s=sources.get(id); if(!s)continue;
+    try{
+      await db.collection('picks').doc(id).set({
+        id, url:s.url||'', title:s.title||'', channel:s.channel||'',
+        views:Number(s.views)||0, status:'대기', ts:Date.now()
+      });
+      selected.delete(id); ok++;
+    }catch(err){
+      if(err&&err.code==='invalid_argument'){ writable=false; showToast('이 계정은 보기 전용이에요'); break; }
+    }
+  }
+  if(ok>0)showToast(ok+'개를 큐에 보냈어요 ✓');
+  render();
+});
+
+async function init(){
+  if(!window.claude||!claude.use){ loadedSources=true; stateEl.innerHTML='<div class="big">🔌</div><b>연결할 수 없어요</b>잠시 후 다시 열어주세요.'; return; }
+  db=await claude.use('db');
+  if(!db){ loadedSources=true; stateEl.innerHTML='<div class="big">🔑</div><b>로그인이 필요해요</b>Claude 계정으로 로그인한 뒤 다시 열어주세요.'; return; }
+
+  staleTimer=setTimeout(()=>{ if(!loadedSources){ stateEl.innerHTML='<div class="big">⏳</div><b>불러오는 중…</b>연결이 느려요. 잠시만요.'; } },10000);
+
+  db.collection('sources').onSnapshot(snap=>{
+    clearTimeout(staleTimer);
+    loadedSources=true;
+    sources.clear();
+    snap.docs.forEach(d=>{ if(d.exists)sources.set(d.id,{id:d.id,...d.data()}); });
+    render();
+  }, err=>{ loadedSources=true; stateEl.innerHTML='<div class="big">⚠️</div><b>불러오지 못했어요</b>'+esc(err&&err.code||'')+'<br>잠시 후 다시 열어주세요.'; });
+
+  db.collection('picks').onSnapshot(snap=>{
+    loadedPicks=true;
+    picks.clear();
+    snap.docs.forEach(d=>{ if(d.exists)picks.set(d.id,d.data()); });
+    render();
+  }, ()=>{});
+}
+init();
+</script>
