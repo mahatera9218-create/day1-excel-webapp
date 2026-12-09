@@ -1,0 +1,9 @@
+# 클리퍼 해외(글로벌) 채널 — 영어 자막/제목으로 업로드
+name: fails
+
+youtube:
+  privacy: private
+  category_id: "23"        # 23=코미디
+  made_for_kids: false
+  ai_disclosure: false
+  client_secret_file: client_secret.json

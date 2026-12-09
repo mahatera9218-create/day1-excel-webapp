@@ -1,18 +1,18 @@
 # 짜집기 워처 - 한 번 켜두면 작업 큐(jobs.jsonl)를 자동 처리 (윈도우)
-#   powershell -ExecutionPolicy Bypass -File watch.ps1  [-Every 20]
-# 켜두면 20초마다:
+#   powershell -ExecutionPolicy Bypass -File watch.ps1  [-Every 20] [-CollectEveryHours 1]
+# 켜두면 $Every 초마다:
 #   1) git pull (클로드가 커밋한 작업/번역 받기)
-#   2) 새/변경 작업 다운·전사·편집(·업로드)
-#   3) 번역이 아직 없으면 전사(영어)를 needs_translation/ 로 남겨 git push → 클로드가 번역해 되돌림
+#   2) (주기적으로) 전 채널 소스 수집 → 채널별 피드 push
+#   3) 새/변경 작업 다운·전사·편집(·업로드). 해외채널=영어자막 자동, 한국채널=번역요청 push
 # Ctrl+C 로 종료.
-param([int]$Every = 20, [int]$SourceEveryHours = 12)
+param([int]$Every = 20, [double]$CollectEveryHours = 1)
 $ErrorActionPreference = "Continue"
 $Base = "C:\mruntold"
 $Repo = "$Base\day1-excel-webapp"
 $YT   = "$Repo\youtube-auto"
 $Branch = "claude/bold-bell-jsdzuw"
 $NeedsRel = "youtube-auto/clipper/needs_translation"
-$Lib = "$YT\sources\library.json"    # 소스 라이브러리(자동 수집 누적, gitignore)
+$FeedsRel = "youtube-auto/clipper/feeds"             # 채널별 소스 피드(find_sources 가 직접 push, 백업으로 sync)
 $Log = "$Base\clipper-watcher.log"   # 숨김 실행이어도 여기서 진행상황 확인 (레포 밖이라 커밋 안 됨)
 function Log($m) {
   $line = "{0}  {1}" -f (Get-Date -Format "MM-dd HH:mm:ss"), $m
@@ -35,24 +35,22 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
 if (-not (git -C $Repo config user.email)) { git -C $Repo config user.email "clipper-watcher@local" }
 if (-not (git -C $Repo config user.name))  { git -C $Repo config user.name  "clipper-watcher" }
 
-Log "워처 시작 — 작업 큐 감시 중 ($Every초 간격). (Ctrl+C 종료, 로그: $Log)"
+Log "워처 시작 — 멀티채널 감시 중 ($Every초 간격, 수집 ${CollectEveryHours}h마다). (Ctrl+C 종료, 로그: $Log)"
+$lastCollect = (Get-Date).AddHours(-24)              # 시작 직후 한 번 수집
 while ($true) {
   try {
     git -C $Repo fetch origin -q 2>$null
     git -C $Repo reset --hard "origin/$Branch" -q 2>$null   # sources/ 는 .gitignore 라 안 지워짐
   } catch { Log "git 갱신 실패(네트워크?) — 계속" }
 
-  # (채널 기본설정은 수동으로 완료 — 자동 적용 블록 제거. 필요시 수동: python -m clipper.channel_setup)
-
-  # 소스 자동 수집(쿨다운: $SourceEveryHours 시간마다 1회). 라이브러리에 누적 → candidates.html 갱신.
-  $needSrc = (-not (Test-Path $Lib)) -or `
-             (((Get-Date) - (Get-Item $Lib).LastWriteTime).TotalHours -ge $SourceEveryHours)
-  if ($needSrc) {
-    Log "소스 수집 시작…"
+  # 전 채널 소스 수집(collect_all 이 채널별로 하루1회만 실제 수집 → 할당량 절약). PS 는 $CollectEveryHours 마다 호출.
+  if (((Get-Date) - $lastCollect).TotalHours -ge $CollectEveryHours) {
+    $lastCollect = Get-Date
+    Log "소스 수집 점검(전 채널)…"
     Push-Location $YT
-    $so = & $PY -m clipper.find_sources --accumulate 2>&1
+    $so = & $PY -m clipper.collect_all 2>&1
     Pop-Location
-    foreach ($l in $so) { if ("$l".Trim() -match '라이브러리|완료|오류|실패|Error') { Log "$l" } }
+    foreach ($l in $so) { if ("$l".Trim() -match '수집|피드|push|실패|Error|오류') { Log "$l" } }
   }
 
   Push-Location $YT
@@ -60,8 +58,8 @@ while ($true) {
   Pop-Location
   foreach ($l in $out) { if ("$l".Trim()) { Log "$l" } }
 
-  # 전사(번역요청)·완료표시·소스피드 변동을 클로드에게 되돌려 push
-  $Sync = @($NeedsRel, "youtube-auto/clipper/library_feed.json")
+  # 전사(번역요청)·완료표시를 클로드에게 되돌려 push (피드는 find_sources 가 직접 push하지만 백업으로 포함)
+  $Sync = @($NeedsRel, $FeedsRel)
   git -C $Repo add -A -- $Sync 2>$null
   $dirty = git -C $Repo status --porcelain -- $Sync
   if ($dirty) {

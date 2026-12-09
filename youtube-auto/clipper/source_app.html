@@ -1,7 +1,7 @@
 <title>짜집기 소스</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="claude:search" content="해외 짜집기 영상 소스를 고르는 모바일 화면. 자동 수집된 유튜브 쇼츠 소스를 썸네일 그리드로 보여주고, 탭해서 고른 뒤 큐로 보낸다. 조회수·길이·채널이 카드에 표시되며, 고른 영상은 대기·작업중·완료 상태로 나타난다. 유튜브 스튜디오의 콘텐츠 목록과 비슷한 다크 테마 앱."><style>
-/* 레이아웃: 상단 고정 바 + 썸네일 그리드 + 하단 고정 액션바 (다크 퍼스트, 모바일 앱) */
+<meta name="claude:search" content="해외 짜집기 영상 소스를 고르는 모바일 화면. 채널 탭(사건사고·Animals·Sports·Fails·Disaster)별로 자동 수집된 유튜브 소스를 썸네일 그리드로 보여주고, 탭해서 고른 뒤 큐로 보낸다. 조회수·길이가 카드에 표시되며 고른 영상은 대기·작업중·완료 상태로 나타난다. 유튜브 스튜디오 콘텐츠 목록과 비슷한 다크 테마 앱."><style>
+/* 레이아웃: 상단 고정 바 + 채널 탭 + 썸네일 그리드 + 하단 고정 액션바 (다크 퍼스트, 모바일 앱) */
 :root{
   --bg:#0d0f14; --surface:#161a22; --surface-2:#1e232e; --line:#2a303c;
   --fg:#f2f4f8; --muted:#9aa4b2; --accent:#ff4d4d; --accent-fg:#fff;
@@ -9,9 +9,6 @@
   --shadow:0 2px 10px rgba(0,0,0,.4);
   color-scheme:dark;
   --font:"Pretendard",system-ui,-apple-system,"Segoe UI",Roboto,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
-}
-:root:not([data-theme="dark"]){
-  /* 밝은 테마를 쓰는 사람도 읽히게 */
 }
 @media (prefers-color-scheme:light){
   :root:not([data-theme="dark"]){
@@ -31,12 +28,19 @@ body{background:var(--bg);color:var(--fg);font-family:var(--font);-webkit-font-s
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--surface);z-index:20}
 .wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 
-/* 상단 바 */
+/* 상단 바 + 탭 */
 .topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:15;background:var(--surface);border-bottom:1px solid var(--line)}
-.topbar .wrap{display:flex;align-items:center;gap:10px;padding-block:12px}
+.topbar .row{display:flex;align-items:center;gap:10px;padding-block:12px}
 .brand{font-weight:800;font-size:17px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
 .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
 .count{margin-left:auto;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:7px;overflow-x:auto;padding-bottom:10px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);color:var(--muted);
+     border-radius:999px;padding:7px 13px;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;
+     display:flex;align-items:center;gap:5px;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.tab.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.tab .n{font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
 
 /* 콘텐츠 */
 main{padding-bottom:120px}
@@ -66,7 +70,7 @@ main .wrap{padding-block:14px}
 .fire{color:var(--accent);font-weight:700}
 
 /* 상태 화면 */
-.state{text-align:center;color:var(--muted);padding:60px 10px;line-height:1.6}
+.state{text-align:center;color:var(--muted);padding:56px 10px;line-height:1.6}
 .state .big{font-size:40px;margin-bottom:12px}
 .state b{color:var(--fg);display:block;font-size:16px;margin-bottom:6px}
 .spin{width:30px;height:30px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite;margin:0 auto 16px}
@@ -75,7 +79,7 @@ main .wrap{padding-block:14px}
 
 /* 하단 액션바 */
 .actionbar{position:fixed;left:0;right:0;bottom:0;z-index:18;background:var(--surface);border-top:1px solid var(--line)}
-.actionbar .wrap{padding-block:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center}
+.actionbar .row{padding-block:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center}
 .selinfo{font-size:13px;color:var(--muted)}
 .selinfo b{color:var(--fg)}
 .btn{margin-left:auto;background:var(--accent);color:var(--accent-fg);border:none;border-radius:11px;padding:13px 22px;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;transition:opacity .12s}
@@ -87,97 +91,119 @@ main .wrap{padding-block:14px}
 </style>
 
 <header class="topbar"><div class="wrap">
-  <span class="brand"><span class="dot"></span>짜집기 소스</span>
-  <span class="count" id="count"></span>
+  <div class="row">
+    <span class="brand"><span class="dot"></span>짜집기 소스</span>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="tabs" id="tabs"></div>
 </div></header>
 
 <main><div class="wrap">
-  <p class="hint" id="hint">자동 수집된 해외 영상이에요. 쓸 영상을 탭해서 고른 뒤 <b>큐에 보내기</b>를 누르면 자동으로 편집·자막·업로드돼요.</p>
+  <p class="hint" id="hint"></p>
   <div class="grid" id="grid"></div>
-  <div class="state" id="state">
-    <div class="spin"></div>
-    <div>불러오는 중…</div>
-  </div>
+  <div class="state" id="state"><div class="spin"></div><div>불러오는 중…</div></div>
 </div></main>
 
-<div class="actionbar" id="bar" hidden><div class="wrap">
+<div class="actionbar" id="bar" hidden><div class="wrap"><div class="row">
   <span class="selinfo"><b id="selN">0</b>개 선택</span>
   <button class="clear" id="clearBtn">선택 해제</button>
   <button class="btn" id="sendBtn">큐에 보내기</button>
-</div></div>
+</div></div></div>
 
 <div class="toast" id="toast"></div>
 
 <script>
-const grid=document.getElementById('grid');
-const stateEl=document.getElementById('state');
-const countEl=document.getElementById('count');
-const barEl=document.getElementById('bar');
-const selNEl=document.getElementById('selN');
-const sendBtn=document.getElementById('sendBtn');
-const clearBtn=document.getElementById('clearBtn');
-const toastEl=document.getElementById('toast');
+const CHANNELS=[
+  {key:"world",   label:"사건사고", flag:"🇰🇷"},
+  {key:"animals", label:"Animals",  flag:"🌍"},
+  {key:"sports",  label:"Sports",   flag:"🌍"},
+  {key:"fails",   label:"Fails",    flag:"🌍"},
+  {key:"disaster",label:"Disaster", flag:"🌍"},
+];
+const LABEL=Object.fromEntries(CHANNELS.map(c=>[c.key,c.label]));
+const grid=document.getElementById('grid'), stateEl=document.getElementById('state');
+const countEl=document.getElementById('count'), tabsEl=document.getElementById('tabs');
+const barEl=document.getElementById('bar'), selNEl=document.getElementById('selN');
+const sendBtn=document.getElementById('sendBtn'), clearBtn=document.getElementById('clearBtn');
+const toastEl=document.getElementById('toast'), hintEl=document.getElementById('hint');
 
-const sources=new Map();   // id -> data
-const picks=new Map();     // id -> {status}
-const selected=new Set();  // locally chosen, not yet sent
-let db=null, writable=true, loadedSources=false, loadedPicks=false, staleTimer=null;
+const sources=new Map();   // docId -> data (data.source_channel, data.id=vid)
+const picks=new Map();     // pickId(channel__vid) -> {status}
+const selected=new Set();  // vids in current tab, not yet sent
+let db=null, writable=true, loadedSources=false, staleTimer=null;
+let active="world";
+try{active=localStorage.getItem('clip_tab')||"world";}catch(e){}
+if(!CHANNELS.some(c=>c.key===active))active="world";
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function fmtViews(n){n=Number(n)||0; if(n>=1e8)return (n/1e8).toFixed(1).replace(/\.0$/,'')+'억'; if(n>=1e4)return (n/1e4).toFixed(0)+'만'; return n.toLocaleString('ko');}
-function fmtDur(s){s=Math.round(Number(s)||0); const m=Math.floor(s/60), r=s%60; return m+':'+String(r).padStart(2,'0');}
-function showToast(msg){toastEl.textContent=msg; toastEl.classList.add('show'); clearTimeout(showToast._t); showToast._t=setTimeout(()=>toastEl.classList.remove('show'),2600);}
+function fmtViews(n){n=Number(n)||0;if(n>=1e8)return(n/1e8).toFixed(1).replace(/\.0$/,'')+'억';if(n>=1e4)return(n/1e4).toFixed(0)+'만';return n.toLocaleString('ko');}
+function fmtDur(s){s=Math.round(Number(s)||0);const m=Math.floor(s/60),r=s%60;return m+':'+String(r).padStart(2,'0');}
+function chOf(s){return s.source_channel||"world";}
+function pickId(ch,vid){return ch+"__"+vid;}
+function showToast(m){toastEl.textContent=m;toastEl.classList.add('show');clearTimeout(showToast._t);showToast._t=setTimeout(()=>toastEl.classList.remove('show'),2600);}
+
+function countFor(key){let n=0;for(const s of sources.values())if(chOf(s)===key)n++;return n;}
+
+function renderTabs(){
+  tabsEl.innerHTML=CHANNELS.map(c=>{
+    const n=countFor(c.key);
+    return `<button class="tab ${c.key===active?'on':''}" data-k="${c.key}">${c.flag} ${esc(c.label)}${n?` <span class="n">${n}</span>`:''}</button>`;
+  }).join('');
+}
 
 function render(){
-  const items=[...sources.values()];
-  // 급상승/조회수 높은 순, 이미 처리된 건 뒤로
-  items.sort((a,b)=>{
-    const pa=picks.has(a.id)?1:0, pb=picks.has(b.id)?1:0;
-    if(pa!==pb)return pa-pb;
-    return (Number(b.velocity)||Number(b.views)||0)-(Number(a.velocity)||Number(a.views)||0);
-  });
+  renderTabs();
+  if(!loadedSources)return;
+  const items=[...sources.values()].filter(s=>chOf(s)===active);
+  items.sort((a,b)=>(Number(b.velocity)||Number(b.views)||0)-(Number(a.velocity)||Number(a.views)||0));
+  items.sort((a,b)=>(picks.has(pickId(active,a.id))?1:0)-(picks.has(pickId(active,b.id))?1:0));
 
-  if(!loadedSources){return;} // 아직 첫 스냅샷 전
-  stateEl.hidden = items.length>0;
-  if(items.length===0){
-    stateEl.innerHTML='<div class="big">📡</div><b>소스 수집 중</b>워처가 조건에 맞는 해외 영상을<br>모으면 여기에 떠요. (보통 12시간마다 수집)';
-  }
-  countEl.textContent = items.length? items.length+'개 소스' : '';
+  const isKr=active==="world";
+  hintEl.textContent=isKr
+    ? "한국 채널 — 고른 영상에 한국어 자막·제목이 붙어요. 탭해서 고른 뒤 큐에 보내기."
+    : "해외 채널 — 영어 자막·제목으로 올라가요. 탭해서 고른 뒤 큐에 보내기.";
 
-  grid.innerHTML = items.map(s=>{
-    const pk=picks.get(s.id);
+  stateEl.hidden=items.length>0;
+  if(items.length===0)
+    stateEl.innerHTML='<div class="big">📡</div><b>'+esc(LABEL[active])+' 소스 수집 중</b>워처가 조건에 맞는 영상을<br>모으면 여기에 떠요. (하루 1회 수집)';
+  countEl.textContent=items.length?items.length+'개':'';
+
+  grid.innerHTML=items.map(s=>{
+    const pk=picks.get(pickId(active,s.id));
     const isSel=selected.has(s.id);
-    const thumb = s.thumb_data ? `<img src="${esc(s.thumb_data)}" alt="" loading="lazy">` : `<div class="noimg">미리보기 없음</div>`;
+    const thumb=s.thumb_data?`<img src="${esc(s.thumb_data)}" alt="" loading="lazy">`:`<div class="noimg">미리보기 없음</div>`;
     let corner;
     if(pk){
       const st=pk.status||'대기';
-      const cls = st==='완료'?'done':(st==='큐'?'go':'wait');
-      const label = st==='완료'?'완료':(st==='큐'?'작업중':'대기');
+      const cls=st==='완료'?'done':(st==='큐'?'go':'wait');
+      const label=st==='완료'?'완료':(st==='큐'?'작업중':'대기');
       corner=`<span class="badge ${cls}">${label}</span>`;
-    }else{
-      corner=`<span class="check">${isSel?'✓':''}</span>`;
-    }
-    const fire = (Number(s.velocity)||0) >= 1e6 ? `<span class="fire">🔥급상승</span>` : '';
+    }else corner=`<span class="check">${isSel?'✓':''}</span>`;
+    const fire=(Number(s.velocity)||0)>=1e6?`<span class="fire">🔥급상승</span>`:'';
     return `<div class="card ${isSel?'sel':''} ${pk?'taken':''}" data-id="${esc(s.id)}">
       <div class="thumb">${thumb}<span class="dur">${fmtDur(s.duration_sec)}</span>${corner}</div>
-      <div class="meta">
-        <p class="title">${esc(s.title||'제목 없음')}</p>
-        <div class="sub"><span class="views">${fmtViews(s.views)}</span>${s.channel?'· '+esc(s.channel):''} ${fire}</div>
-      </div>
+      <div class="meta"><p class="title">${esc(s.title||'제목 없음')}</p>
+      <div class="sub"><span class="views">${fmtViews(s.views)}</span>${s.channel?'· '+esc(s.channel):''} ${fire}</div></div>
     </div>`;
   }).join('');
 
   selNEl.textContent=selected.size;
-  barEl.hidden = selected.size===0;
-  sendBtn.disabled = selected.size===0 || !writable;
-  sendBtn.textContent = writable? '큐에 보내기' : '보기 전용';
+  barEl.hidden=selected.size===0;
+  sendBtn.disabled=selected.size===0||!writable;
+  sendBtn.textContent=writable?`큐에 보내기 (${LABEL[active]})`:'보기 전용';
 }
 
+tabsEl.addEventListener('click',e=>{
+  const t=e.target.closest('.tab');if(!t)return;
+  active=t.dataset.k;selected.clear();
+  try{localStorage.setItem('clip_tab',active);}catch(e){}
+  render();
+});
 grid.addEventListener('click',e=>{
-  const card=e.target.closest('.card'); if(!card)return;
+  const card=e.target.closest('.card');if(!card)return;
   const id=card.dataset.id;
-  if(picks.has(id)){ showToast('이미 큐에 보낸 영상이에요'); return; }
-  if(selected.has(id))selected.delete(id); else selected.add(id);
+  if(picks.has(pickId(active,id))){showToast('이미 큐에 보낸 영상이에요');return;}
+  if(selected.has(id))selected.delete(id);else selected.add(id);
   render();
 });
 clearBtn.addEventListener('click',()=>{selected.clear();render();});
@@ -185,18 +211,18 @@ clearBtn.addEventListener('click',()=>{selected.clear();render();});
 sendBtn.addEventListener('click',async()=>{
   if(!db||selected.size===0)return;
   sendBtn.disabled=true;
-  const ids=[...selected];
-  let ok=0;
+  const ids=[...selected];let ok=0;
   for(const id of ids){
-    const s=sources.get(id); if(!s)continue;
+    let s=null;for(const v of sources.values())if(v.id===id&&chOf(v)===active){s=v;break;}
+    if(!s)continue;
     try{
-      await db.collection('picks').doc(id).set({
-        id, url:s.url||'', title:s.title||'', channel:s.channel||'',
-        views:Number(s.views)||0, status:'대기', ts:Date.now()
+      await db.collection('picks').doc(pickId(active,id)).set({
+        id,channel:active,url:s.url||'',title:s.title||'',
+        views:Number(s.views)||0,status:'대기',ts:Date.now()
       });
-      selected.delete(id); ok++;
+      selected.delete(id);ok++;
     }catch(err){
-      if(err&&err.code==='invalid_argument'){ writable=false; showToast('이 계정은 보기 전용이에요'); break; }
+      if(err&&err.code==='invalid_argument'){writable=false;showToast('이 계정은 보기 전용이에요');break;}
     }
   }
   if(ok>0)showToast(ok+'개를 큐에 보냈어요 ✓');
@@ -204,26 +230,21 @@ sendBtn.addEventListener('click',async()=>{
 });
 
 async function init(){
-  if(!window.claude||!claude.use){ loadedSources=true; stateEl.innerHTML='<div class="big">🔌</div><b>연결할 수 없어요</b>잠시 후 다시 열어주세요.'; return; }
+  renderTabs();
+  if(!window.claude||!claude.use){loadedSources=true;stateEl.innerHTML='<div class="big">🔌</div><b>연결할 수 없어요</b>잠시 후 다시 열어주세요.';return;}
   db=await claude.use('db');
-  if(!db){ loadedSources=true; stateEl.innerHTML='<div class="big">🔑</div><b>로그인이 필요해요</b>Claude 계정으로 로그인한 뒤 다시 열어주세요.'; return; }
-
-  staleTimer=setTimeout(()=>{ if(!loadedSources){ stateEl.innerHTML='<div class="big">⏳</div><b>불러오는 중…</b>연결이 느려요. 잠시만요.'; } },10000);
-
+  if(!db){loadedSources=true;stateEl.innerHTML='<div class="big">🔑</div><b>로그인이 필요해요</b>Claude 계정으로 로그인한 뒤 다시 열어주세요.';return;}
+  staleTimer=setTimeout(()=>{if(!loadedSources)stateEl.innerHTML='<div class="big">⏳</div><b>불러오는 중…</b>연결이 느려요. 잠시만요.';},10000);
   db.collection('sources').onSnapshot(snap=>{
-    clearTimeout(staleTimer);
-    loadedSources=true;
-    sources.clear();
-    snap.docs.forEach(d=>{ if(d.exists)sources.set(d.id,{id:d.id,...d.data()}); });
+    clearTimeout(staleTimer);loadedSources=true;sources.clear();
+    snap.docs.forEach(d=>{if(d.exists)sources.set(d.id,{docId:d.id,...d.data()});});
     render();
-  }, err=>{ loadedSources=true; stateEl.innerHTML='<div class="big">⚠️</div><b>불러오지 못했어요</b>'+esc(err&&err.code||'')+'<br>잠시 후 다시 열어주세요.'; });
-
+  },err=>{loadedSources=true;stateEl.innerHTML='<div class="big">⚠️</div><b>불러오지 못했어요</b>'+esc(err&&err.code||'')+'<br>잠시 후 다시 열어주세요.';});
   db.collection('picks').onSnapshot(snap=>{
-    loadedPicks=true;
     picks.clear();
-    snap.docs.forEach(d=>{ if(d.exists)picks.set(d.id,d.data()); });
+    snap.docs.forEach(d=>{if(d.exists){const v=d.data();picks.set(d.id,v);}});
     render();
-  }, ()=>{});
+  },()=>{});
 }
 init();
 </script>
