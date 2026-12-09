@@ -19,27 +19,49 @@ CHANNELS = {
 }
 
 
-def fetch(key: str = "") -> dict:
-    # 키가 있으면 ?key= 로, 없으면 X-goog-api-key 헤더로(프록시가 주입한 네트워크 시크릿 사용).
-    params = {"part": "snippet,statistics", "id": ",".join(CHANNELS.values())}
+def _api(path, key, **p):
     headers = {}
     if key:
-        params["key"] = key
+        p["key"] = key
     else:
         headers["X-goog-api-key"] = os.environ.get("YT_API_KEY", "proxy")
-    u = "https://www.googleapis.com/youtube/v3/channels?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(u, headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as r:
-        d = json.load(r)
+    u = "https://www.googleapis.com/youtube/v3/" + path + "?" + urllib.parse.urlencode(p)
+    with urllib.request.urlopen(urllib.request.Request(u, headers=headers), timeout=30) as r:
+        return json.load(r)
+
+
+def _uploads_views(upload_playlist, key):
+    """업로드 재생목록의 모든 영상 조회수 합. 채널 viewCount 는 갱신이 느려서 0으로 뜨므로 이걸 쓴다."""
+    vids, tok = [], None
+    while upload_playlist:
+        pi = _api("playlistItems", key, part="contentDetails", playlistId=upload_playlist,
+                  maxResults=50, **({"pageToken": tok} if tok else {}))
+        vids += [x["contentDetails"]["videoId"] for x in pi.get("items", [])]
+        tok = pi.get("nextPageToken")
+        if not tok:
+            break
+    total = 0
+    for i in range(0, len(vids), 50):
+        vd = _api("videos", key, part="statistics", id=",".join(vids[i:i+50]))
+        for x in vd.get("items", []):
+            total += int(x.get("statistics", {}).get("viewCount", 0))
+    return total, len(vids)
+
+
+def fetch(key: str = "") -> dict:
+    d = _api("channels", key, part="snippet,statistics,contentDetails",
+             id=",".join(CHANNELS.values()))
     by = {it["id"]: it for it in d.get("items", [])}
     chans = {}
     for k, cid in CHANNELS.items():
         it = by.get(cid, {})
         s = it.get("statistics", {})
+        up = it.get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads")
+        vsum, vcount = _uploads_views(up, key)
         chans[k] = {"title": it.get("snippet", {}).get("title", ""),
                     "subs": int(s.get("subscriberCount", 0)),
-                    "views": int(s.get("viewCount", 0)),
-                    "videos": int(s.get("videoCount", 0))}
+                    "views": vsum,                       # 영상별 조회수 합(실시간)
+                    "videos": vcount or int(s.get("videoCount", 0))}
     return chans
 
 
