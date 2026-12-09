@@ -54,15 +54,32 @@ def _english_window(tr: dict, t0: float, t1: float) -> list[dict]:
 def _sig(job: dict) -> str:
     key = json.dumps({k: job.get(k) for k in
                       ("hook", "seconds", "upload", "fill", "ksubs", "t0", "t1",
-                       "yt_title", "yt_tags", "yt_desc", "rev")},   # rev: 강제 재렌더용
+                       "yt_title", "yt_tags", "yt_desc", "channel",
+                       "no_captions", "no_translate", "rev")},   # rev: 강제 재렌더용
                      sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
 
 
+def _cleanup(dest) -> None:
+    """업로드까지 끝난 작업의 큰 원본 파일을 지워 PC 디스크를 아낀다.
+    결과물(short.mp4)과 마커(.jobsig)만 남긴다."""
+    import glob
+    keep = {"short.mp4", ".jobsig"}
+    for pat in ("source*.mp4", "source*.m4a", "source*.webm", "*.wav"):
+        for f in glob.glob(str(dest / pat)):
+            try:
+                if Path(f).name not in keep:
+                    Path(f).unlink()
+            except OSError:
+                pass
+
+
 def process(job: dict) -> str:
-    from clipper import clip
+    from clipper import clip, channels_cfg
     url = job["url"]
     vid = _vid(url)
+    channel = job.get("channel", "world")
+    mkt = channels_cfg.market(channel)            # kr | global
     dest = clip.SOURCES / vid
     sig = _sig(job)
     marker = dest / ".jobsig"
@@ -75,51 +92,59 @@ def process(job: dict) -> str:
     template = not job.get("fill", False)
 
     mp4, info = clip.download(url, dest)
-    if job.get("t0") is not None:                 # 구간 직접 지정(번역 정렬 보장)
+    if job.get("t0") is not None:                 # 구간 직접 지정
         t0 = float(job["t0"])
         t1 = float(job.get("t1", t0 + seconds))
     else:
         t0, t1 = clip.pick_highlight(mp4, dest, seconds)   # 먼저 구간 선택(빠른 오디오 스캔)
     dur = t1 - t0
-
     ksubs = job.get("ksubs") or []
-    # 템플릿인데 한국어 자막이 아직 없으면: 그 구간만 전사(영어)를 번역요청으로 남기고(=커밋 대상)
-    # 제목만 깔린 미리보기를 렌더. 번역(ksubs)이 들어오면 자동으로 다시 렌더된다.
-    if template and not ksubs and not job.get("no_translate"):
-        tr = clip.transcribe_window(mp4, dest, t0, t1)     # 구간만 전사(0초 기준)
-        NEEDS.mkdir(parents=True, exist_ok=True)
-        req = {"url": url, "vid": vid, "hook": hook, "seconds": seconds,
-               "t0": round(t0, 2), "t1": round(t1, 2),
-               "title": info.get("title", ""), "views": info.get("view_count"),
-               "english": _english_window(tr, 0.0, dur)}
-        (NEEDS / f"{vid}.json").write_text(
-            json.dumps(req, ensure_ascii=False, indent=1), encoding="utf-8")
-        clip.render(mp4, t0, t1, [], hook, out, dest, template=True)   # 제목만 미리보기
-        return f"번역대기 {vid}  [{t0:.0f}~{t1:.0f}s]  전사 {len(req['english'])}문장 → needs_translation/{vid}.json 커밋"
 
-    if template:
-        entries = ksubs                           # 번역 들어옴 → 전사 불필요
+    if mkt == "kr":
+        # 한국 시장: 영어 전사 → 한국어 번역 라운드트립(클로드가 ksubs 채움)
+        if template and not ksubs and not job.get("no_translate"):
+            tr = clip.transcribe_window(mp4, dest, t0, t1)
+            NEEDS.mkdir(parents=True, exist_ok=True)
+            req = {"url": url, "vid": vid, "channel": channel, "hook": hook, "seconds": seconds,
+                   "t0": round(t0, 2), "t1": round(t1, 2),
+                   "title": info.get("title", ""), "views": info.get("view_count"),
+                   "english": _english_window(tr, 0.0, dur)}
+            (NEEDS / f"{vid}.json").write_text(
+                json.dumps(req, ensure_ascii=False, indent=1), encoding="utf-8")
+            clip.render(mp4, t0, t1, [], hook, out, dest, template=True)   # 제목만 미리보기
+            return f"번역대기 [{channel}] {vid}  [{t0:.0f}~{t1:.0f}s]  전사 {len(req['english'])}문장 → needs_translation/{vid}.json 커밋"
+        entries = ksubs if template else clip.build_captions(
+            clip.transcribe_window(mp4, dest, t0, t1), 0.0, dur)
     else:
-        tr = clip.transcribe_window(mp4, dest, t0, t1)
-        entries = clip.build_captions(tr, 0.0, dur)
+        # 해외 시장: 영어 자막을 전사 그대로(번역 불필요) → 한 번에 완성
+        if template and not job.get("no_captions"):
+            entries = clip.build_captions(clip.transcribe_window(mp4, dest, t0, t1), 0.0, dur)
+        elif template:
+            entries = []
+        else:
+            entries = clip.build_captions(clip.transcribe_window(mp4, dest, t0, t1), 0.0, dur)
+
     clip.render(mp4, t0, t1, entries, hook, out, dest, template=template)
     dest.mkdir(parents=True, exist_ok=True)
     marker.write_text(sig)
-    # 번역이 반영돼 완성되면 번역요청 파일은 지운다
     done_req = NEEDS / f"{vid}.json"
     if done_req.exists():
         done_req.unlink()
-    line = f"완성 {vid}  [{t0:.0f}~{t1:.0f}s]  {info.get('title','')[:40]}"
+    line = f"완성 [{channel}] {vid}  [{t0:.0f}~{t1:.0f}s]  {info.get('title','')[:40]}"
+    uploaded = False
     if job.get("upload"):
         try:
-            # 제목은 우리 한국어 훅(yt_title 있으면 우선), 태그는 한국어
-            ko_title = job.get("yt_title") or (hook or "").replace("\n", " ").strip()
-            vid_id = clip.upload_private(out, info, job.get("channel", "world"),
-                                         title=ko_title, tags=job.get("yt_tags"),
+            title = job.get("yt_title") or (hook or "").replace("\n", " ").strip()
+            tags = job.get("yt_tags") or channels_cfg.get(channel).get("tags")
+            vid_id = clip.upload_private(out, info, channel,
+                                         title=title, tags=tags,
                                          desc=job.get("yt_desc", ""))
             line += f"  → 업로드 비공개 https://youtu.be/{vid_id}"
+            uploaded = True
         except Exception as e:  # noqa: BLE001
             line += f"  (업로드 실패: {e})"
+    if uploaded or not job.get("upload"):
+        _cleanup(dest)                            # 성공 시 원본 삭제(디스크 절약)
     return line
 
 

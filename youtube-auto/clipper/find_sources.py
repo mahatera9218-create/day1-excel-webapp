@@ -376,13 +376,18 @@ def main(argv=None):
                     help="라이브러리(sources/library.json)에 누적 — 워처가 주기적으로 모을 때 사용")
     a = ap.parse_args(argv)
 
-    queries = a.query or DEFAULT_QUERIES
-    print(f"== 소스 수집: 최근 {a.days}일 · {a.min_views:,}뷰↑ · 검색어 {len(queries)}개 ==")
+    from clipper import channels_cfg
+    cc = channels_cfg.get(a.channel)
+    queries = a.query or cc.get("queries") or DEFAULT_QUERIES
+    print(f"== [{a.channel}] 소스 수집: 최근 {a.days}일 · {a.min_views:,}뷰↑ · 검색어 {len(queries)}개 ==")
     rows = collect(a.channel, a.days, a.min_views, a.per_query, queries, a.api_key, a.keep_edit)
-    SOURCES.mkdir(parents=True, exist_ok=True)
+    for r in rows:
+        r["source_channel"] = a.channel          # 어느 채널 소스인지 꼬리표
+    chan_dir = SOURCES / a.channel
+    chan_dir.mkdir(parents=True, exist_ok=True)
 
     if a.accumulate:
-        lib_path = SOURCES / "library.json"
+        lib_path = chan_dir / "library.json"
         merged = _merge_library(_load_library(lib_path), rows)
         merged.sort(key=lambda r: r.get("velocity", 0), reverse=True)
         skip = _queued_or_done()
@@ -391,25 +396,26 @@ def main(argv=None):
         for r in fresh[:40]:
             r["thumb_data"] = _thumb_b64(r["id"], r.get("thumb_data", ""))
         lib_path.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
-        write_html(fresh, SOURCES / "candidates.html")
+        write_html(fresh, chan_dir / "candidates.html")
         # 클로드(클라우드)가 읽을 피드 — git 에 올려 폰 갤러리/채팅에서 고르기 용(썸네일 포함, 상위 40개)
         feed_fields = ("id", "url", "title", "channel", "views", "velocity",
                        "duration_sec", "published", "kind", "thumb_data")
-        feed = [{k: r.get(k) for k in feed_fields} for r in fresh[:40]]
-        feed_path = ROOT / "clipper" / "library_feed.json"
+        feed = [{**{k: r.get(k) for k in feed_fields}, "source_channel": a.channel}
+                for r in fresh[:40]]
+        feeds_dir = ROOT / "clipper" / "feeds"
+        feeds_dir.mkdir(parents=True, exist_ok=True)
+        feed_path = feeds_dir / f"library_feed_{a.channel}.json"
         feed_path.write_text(json.dumps(feed, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"\n[라이브러리] 총 {len(merged)}개(누적) · 신규수집 {len(rows)}개 · 피커에 {len(fresh)}개(미선택)")
-        print(f"  라이브러리: {lib_path}")
-        print(f"  리뷰      : {SOURCES / 'candidates.html'}  (브라우저로 열기)")
-        print(f"  피드(git) : {feed_path}  → 클로드가 읽어 앱/채팅에서 고르게")
+        print(f"\n[{a.channel}] 총 {len(merged)}개(누적) · 신규 {len(rows)}개 · 피커에 {len(fresh)}개")
+        print(f"  피드(git) : {feed_path}")
         _git_push_feed(feed_path)                       # 바로 origin 에 올린다
         return merged
 
-    (SOURCES / "candidates.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-    write_html(rows, SOURCES / "candidates.html")
+    (chan_dir / "candidates.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_html(rows, chan_dir / "candidates.html")
     print(f"\n[완료] 후보 {len(rows)}개")
-    print(f"  JSON : {SOURCES / 'candidates.json'}")
-    print(f"  리뷰 : {SOURCES / 'candidates.html'}  (브라우저로 열기)")
+    print(f"  JSON : {chan_dir / 'candidates.json'}")
+    print(f"  리뷰 : {chan_dir / 'candidates.html'}  (브라우저로 열기)")
     for r in rows[:10]:
         print(f"  - {r['views']:>10,}뷰 [{_fmt_dur(r['duration_sec'])}] {r['title'][:55]}  {r['url']}")
     return rows

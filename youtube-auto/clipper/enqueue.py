@@ -26,8 +26,9 @@ def _norm_url(u: str) -> str:
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("target", help="유튜브 URL 또는 영상 id")
-    ap.add_argument("--hook", default="", help="상단 제목(한국어). 비우면 번역 때 넣음")
+    ap.add_argument("--hook", default="", help="상단 제목. 비우면 처리 때 넣음")
     ap.add_argument("--seconds", type=float, default=25.0)
+    ap.add_argument("--channel", default="world", help="업로드/주제 채널 (channels.json)")
     ap.add_argument("--no-upload", action="store_true", help="업로드 없이 렌더만")
     a = ap.parse_args(argv)
 
@@ -39,10 +40,11 @@ def main(argv=None):
         if s and not s.startswith("#") and video_id(json.loads(s).get("url", "")) == vid:
             print(f"[큐] 이미 있음: {vid} — 건너뜀")
             return
-    job = {"url": url, "hook": a.hook, "seconds": a.seconds, "upload": not a.no_upload}
+    job = {"url": url, "hook": a.hook, "seconds": a.seconds,
+           "upload": not a.no_upload, "channel": a.channel}
     with JOBS.open("a", encoding="utf-8") as f:
         f.write(json.dumps(job, ensure_ascii=False) + "\n")
-    print(f"[큐] 추가: {vid}  upload={not a.no_upload}  hook={a.hook!r}")
+    print(f"[큐] 추가: {vid}  채널={a.channel}  upload={not a.no_upload}  hook={a.hook!r}")
 
 
 if __name__ == "__main__":

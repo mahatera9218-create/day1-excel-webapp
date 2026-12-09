@@ -1,0 +1,82 @@
+{
+ "world": {
+  "label": "사건사고",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "tags": ["해외영상", "해외반응", "실화", "사건사고", "해외쇼츠", "충격영상", "쇼츠"],
+  "queries": [
+   "dashcam crash compilation",
+   "police chase bodycam",
+   "truck crash caught on camera",
+   "near miss caught on camera",
+   "high speed police pursuit",
+   "close call caught on camera",
+   "car crash cctv"
+  ]
+ },
+ "animals": {
+  "label": "Animals",
+  "market": "global",
+  "lang": "en",
+  "country": "US",
+  "tags": ["animals", "wildlife", "caughtoncamera", "animalrescue", "shorts", "viral", "wildanimals"],
+  "queries": [
+   "wild animal attack caught on camera",
+   "animal rescue caught on camera",
+   "shark close call caught on camera",
+   "bear encounter caught on camera",
+   "hippo charge caught on camera",
+   "animal saves human caught on camera",
+   "snake caught on camera"
+  ]
+ },
+ "sports": {
+  "label": "Sports",
+  "market": "global",
+  "lang": "en",
+  "country": "US",
+  "tags": ["sports", "sportsmoments", "caughtoncamera", "insane", "shorts", "viral", "highlights"],
+  "queries": [
+   "craziest sports moments caught on camera",
+   "sports brawl fight caught on camera",
+   "referee knockout caught on camera",
+   "insane sports catch",
+   "last second buzzer beater",
+   "sports fail caught on camera",
+   "fan interference caught on camera"
+  ]
+ },
+ "fails": {
+  "label": "Fails",
+  "market": "global",
+  "lang": "en",
+  "country": "US",
+  "tags": ["fails", "funny", "instantkarma", "caughtoncamera", "shorts", "viral", "funnyfails"],
+  "queries": [
+   "instant karma caught on camera",
+   "funny fails caught on camera",
+   "news blooper live tv",
+   "gym fail caught on camera",
+   "idiots at work caught on camera",
+   "wedding fail caught on camera",
+   "skateboard fail caught on camera"
+  ]
+ },
+ "disaster": {
+  "label": "Disaster",
+  "market": "global",
+  "lang": "en",
+  "country": "US",
+  "tags": ["naturaldisaster", "tornado", "flood", "caughtoncamera", "shorts", "viral", "weather"],
+  "queries": [
+   "tornado caught on camera",
+   "flash flood caught on camera",
+   "volcano eruption caught on camera",
+   "lightning strike caught on camera",
+   "landslide caught on camera",
+   "waterspout caught on camera",
+   "storm surge caught on camera"
+  ]
+ }
+}
