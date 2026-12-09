@@ -1,0 +1,48 @@
+name: YT 채널 대시보드 자동 갱신
+
+# 공개 repo 라 GitHub Actions 는 무료(무제한). 하루 2번 유튜브 공개 지표를 가져와
+# docs/yt/ 를 갱신 → 기존 pages.yml 이 Pages 로 배포한다. PC·클로드 없이 자동.
+on:
+  schedule:
+    - cron: "23 22 * * *"   # 07:23 KST
+    - cron: "23 10 * * *"   # 19:23 KST
+  workflow_dispatch:         # 수동 실행 버튼
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yt-dashboard
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build dashboard
+        working-directory: youtube-auto
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+        run: |
+          if [ -z "$YT_API_KEY" ]; then
+            echo "::error::YT_API_KEY 시크릿이 없습니다. repo Settings > Secrets and variables > Actions 에 추가하세요."
+            exit 1
+          fi
+          python -m clipper.build_static_dashboard "$GITHUB_WORKSPACE/docs/yt"
+      - name: Commit if changed
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/yt
+          if git diff --cached --quiet; then
+            echo "변경 없음 — 커밋 생략"
+          else
+            git commit -m "yt-dashboard: 지표 자동 갱신 ($(date -u +%Y-%m-%dT%H:%MZ))"
+            git push
+          fi
