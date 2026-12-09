@@ -277,13 +277,15 @@ def render(mp4: Path, t0: float, t1: float, entries: list[dict], title: str,
         )
         _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4),
               "-filter_complex", fc, "-map", "[v]", "-map", "0:a?",
+              "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",     # 소스마다 제각각인 음량을 유튜브 기준(-14 LUFS)으로 균일화
               "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
               "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
     else:
         chain = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
                  f"subtitles=caps.ass:fontsdir=.,format=yuv420p")
         _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4),
-              "-vf", chain, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+              "-vf", chain, "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
               "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
 
 
