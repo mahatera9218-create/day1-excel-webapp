@@ -28,8 +28,18 @@ def _credentials(channel_dir: Path, client_secret_name: str):
     if not creds or not creds.valid:
         secret = channel_dir / client_secret_name
         if not secret.exists():
+            # 공유 client_secret 폴백: 채널마다 복사하지 않아도 되게 world/ 또는 youtube-auto/ 것을 재사용.
+            for alt in (channel_dir.parent / "world" / client_secret_name,
+                        channel_dir.parent.parent / client_secret_name):
+                if alt.exists():
+                    secret = alt
+                    break
+        if not secret.exists():
             raise SystemExit(f"[오류] {secret} 가 없습니다. README 의 'YouTube 자동 업로드 설정'을 따라주세요.")
-        creds = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES).run_local_server(port=0)
+        # prompt="select_account consent": 매번 계정/브랜드 선택 + 재동의를 강제해,
+        # 브라우저가 직전에 고른 채널을 캐시로 재사용하는 문제를 막는다.
+        creds = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES).run_local_server(
+            port=0, prompt="select_account consent")
         token_path.write_text(creds.to_json(), encoding="utf-8")
     return creds
 

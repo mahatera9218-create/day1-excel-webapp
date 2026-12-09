@@ -1,0 +1,152 @@
+{
+ "world": {
+  "label": "사건사고",
+  "name": "사건사고 레전드",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "min_views": 3000000,
+  "days": 60,
+  "tags": [
+   "해외영상",
+   "해외반응",
+   "실화",
+   "사건사고",
+   "블랙박스",
+   "교통사고",
+   "충격영상",
+   "경찰추격",
+   "해외쇼츠",
+   "쇼츠"
+  ],
+  "desc": "전 세계에서 터진 사건사고 레전드 모음. 블랙박스 교통사고, 경찰 추격, 아찔한 순간을 한국어 자막으로 매일 올려요. 구독하면 안 놓쳐요!",
+  "queries": [
+   "dashcam crash compilation",
+   "police chase bodycam",
+   "truck crash caught on camera",
+   "near miss caught on camera",
+   "high speed police pursuit",
+   "close call caught on camera",
+   "car crash cctv"
+  ]
+ },
+ "animals": {
+  "label": "동물",
+  "name": "동물 레전드",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "min_views": 3000000,
+  "days": 90,
+  "tags": [
+   "동물",
+   "야생동물",
+   "동물공격",
+   "해외영상",
+   "충격영상",
+   "동물구조",
+   "반려동물",
+   "실화",
+   "쇼츠"
+  ],
+  "desc": "전 세계 야생·동물의 레전드 순간 모음. 동물의 공격, 극적인 구조, 믿기 힘든 순간을 한국어 자막으로 매일 올려요. 구독하면 안 놓쳐요!",
+  "queries": [
+   "wild animal attack caught on camera",
+   "animal rescue caught on camera",
+   "shark close call caught on camera",
+   "bear encounter caught on camera",
+   "hippo charge caught on camera",
+   "animal saves human caught on camera",
+   "snake caught on camera"
+  ]
+ },
+ "sports": {
+  "label": "스포츠",
+  "name": "스포츠 레전드",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "min_views": 2500000,
+  "days": 90,
+  "tags": [
+   "스포츠",
+   "해외스포츠",
+   "스포츠순간",
+   "충격영상",
+   "하이라이트",
+   "역대급플레이",
+   "실화",
+   "쇼츠"
+  ],
+  "desc": "해외 스포츠의 레전드 순간 모음. 역대급 플레이, 난투극, 어이없는 실수까지 한국어 자막으로 매일 올려요. 구독하면 안 놓쳐요!",
+  "queries": [
+   "craziest sports moments caught on camera",
+   "sports brawl fight caught on camera",
+   "referee knockout caught on camera",
+   "insane sports catch",
+   "last second buzzer beater",
+   "sports fail caught on camera",
+   "fan interference caught on camera"
+  ]
+ },
+ "fails": {
+  "label": "황당",
+  "name": "황당 레전드",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "min_views": 3000000,
+  "days": 90,
+  "tags": [
+   "황당",
+   "어이없는",
+   "해외영상",
+   "순간포착",
+   "웃긴영상",
+   "인과응보",
+   "레전드",
+   "실화",
+   "쇼츠"
+  ],
+  "desc": "전 세계 황당하고 어이없는 레전드 순간 모음. 인과응보, 황당 실수, 빵 터지는 사고까지 한국어 자막으로 매일 올려요. 구독하면 안 놓쳐요!",
+  "queries": [
+   "instant karma caught on camera",
+   "funny fails caught on camera",
+   "news blooper live tv",
+   "gym fail caught on camera",
+   "idiots at work caught on camera",
+   "wedding fail caught on camera",
+   "skateboard fail caught on camera"
+  ]
+ },
+ "disaster": {
+  "label": "자연재해",
+  "name": "자연재해 레전드",
+  "market": "kr",
+  "lang": "ko",
+  "country": "KR",
+  "min_views": 3000000,
+  "days": 120,
+  "tags": [
+   "자연재해",
+   "토네이도",
+   "홍수",
+   "번개",
+   "화산",
+   "자연의분노",
+   "충격영상",
+   "실화",
+   "쇼츠"
+  ],
+  "desc": "전 세계 자연의 압도적인 힘, 레전드 순간 모음. 토네이도, 홍수, 번개, 화산까지 한국어 자막으로 매일 올려요. 구독하면 안 놓쳐요!",
+  "queries": [
+   "tornado caught on camera",
+   "flash flood caught on camera",
+   "volcano eruption caught on camera",
+   "lightning strike caught on camera",
+   "landslide caught on camera",
+   "waterspout caught on camera",
+   "storm surge caught on camera"
+  ]
+ }
+}

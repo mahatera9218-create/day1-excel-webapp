@@ -9,6 +9,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,9 +18,23 @@ from pathlib import Path
 
 import numpy as np
 
+
+def video_id(url: str) -> str:
+    """유튜브 URL에서 영상 id 추출. watch?v=.. / youtu.be/.. / shorts/.. 모두 처리."""
+    u = url.split("#")[0]
+    m = re.search(r"[?&]v=([\w-]{6,})", u)
+    if m:
+        return m.group(1)
+    m = re.search(r"/(?:shorts|embed|live)/([\w-]{6,})", u)
+    if m:
+        return m.group(1)
+    tail = u.rstrip("/").rsplit("/", 1)[-1].split("?")[0].split("&")[0]
+    return tail or "clip"
+
 ROOT = Path(__file__).resolve().parent.parent          # youtube-auto
 SOURCES = ROOT / "sources"
-FONT = ROOT / "autotube" / "assets" / "fonts" / "NotoSansKR.ttf"
+FONT = ROOT / "autotube" / "assets" / "fonts" / "NotoSansKR.ttf"            # 자막용
+TITLE_FONT = ROOT / "autotube" / "assets" / "fonts" / "BlackHanSans.ttf"    # 제목용(두꺼움)
 SIZE = (1080, 1920)
 
 # 자막 스타일(build_ass 가 읽는 키)
@@ -40,26 +55,57 @@ def _ass_ts(seconds: float) -> str:
     return f"{h}:{m:02}:{s:02}.{cs:02}"
 
 
-def _write_ass(entries: list[dict], hook: str, path: Path) -> None:
-    """자막(하단) + 훅 멘트(상단 큰 글씨)를 한 ASS 파일에. 색은 &HAABBGGRR."""
+def _ass_head() -> str:
     w, h = SIZE
-    head = (
+    return (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
         f"PlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, "
         "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
-        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        "Style: Main,Noto Sans KR,54,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,70,70,240,1\n"
-        "Style: Hook,Noto Sans KR,80,&H0000FFFF,&H00000000,&HC0000000,1,0,0,0,100,100,0,0,3,6,0,8,60,60,160,1\n\n"
-        "[Events]\nFormat: Layer, Start, End, Style, Text\n")
-    lines = []
-    if hook.strip():
-        lines.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(3.2)},Hook,{hook.strip()}")
-    for e in entries:
-        lines.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},Main,{e['text']}")
-    path.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
+        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
+
+
+def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
+               template: bool = True) -> None:
+    """우리 제목 + 자막을 한 ASS 파일에. 색은 &HAABBGGRR.
+
+    template=True: 영상은 전체화면 + 상단 밴드에 두꺼운(Black Han Sans) 제목 고정.
+        entries 가 있으면 한국어 번역 자막을 소스의 영어 자막 '바로 위'에 깐다
+        (큰 글씨 + 네이비 박스 + 흰색 볼드).
+    template=False(풀화면): 제목(훅)은 상단에 3.2초만, 자막은 하단에 겹침.
+    """
+    if template:
+        # 색: 네이비(밴드/박스)의 색상환 반대색 = 노랑(&H0000E6FF, #FFE600)으로 텍스트를 깔아 확 대비.
+        # 폰트 변주(시각 자극): 제목=크게(96)+밑줄, 자막=기울임(이탤릭)+중간크기(72)로 서로 다르게.
+        styles = (
+            # 제목: 상단 밴드 안. Black Han Sans(두꺼움) 노랑 큰 글씨 + 밑줄, 0~dur 고정. Alignment 8(상단중앙)
+            "Style: Title,Black Han Sans,96,&H0000E6FF,&H00101828,&H00101828,0,0,1,0,100,100,0,0,1,8,0,8,60,60,150,1\n"
+            # 한국어 자막: 영어 자막 바로 위. 같은 두꺼운 폰트(Black Han Sans) 노랑 + 이탤릭(기울임)
+            #   + 네이비 불투명 박스(BorderStyle 3, Outline=박스패딩). OutlineColour=&H003E2116 (네이비), MarginV 850.
+            "Style: KSub,Black Han Sans,72,&H0000E6FF,&H003E2116,&H00000000,0,1,0,0,100,100,2,0,3,16,0,2,70,70,850,1\n\n"
+        )
+        events = []
+        if title.strip():
+            ttl = title.strip().replace("\r", " ").replace("\n", "\\N")   # 두 줄은 \N
+            events.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(dur)},Title,{ttl}")
+        for e in entries:   # 한국어 번역 자막(있으면)
+            txt = str(e["text"]).strip().replace("\r", " ").replace("\n", "\\N")
+            if txt:
+                events.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},KSub,{txt}")
+    else:
+        styles = (
+            "Style: Main,Noto Sans KR,54,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,70,70,240,1\n"
+            "Style: Hook,Noto Sans KR,80,&H0000FFFF,&H00000000,&HC0000000,1,0,0,0,100,100,0,0,3,6,0,8,60,60,160,1\n\n"
+        )
+        events = []
+        if title.strip():
+            events.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(3.2)},Hook,{title.strip()}")
+        for e in entries:
+            events.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},Main,{e['text']}")
+    head = _ass_head() + styles + "[Events]\nFormat: Layer, Start, End, Style, Text\n"
+    path.write_text(head + "\n".join(events) + "\n", encoding="utf-8")
 
 
 def _probe(path) -> float:
@@ -71,11 +117,19 @@ def _probe(path) -> float:
         return 0.0
 
 
-def _audio16k(mp4: Path, dest: Path) -> tuple[np.ndarray, int]:
-    """16kHz 모노 float32(-1~1) 오디오. whisper 에 배열로 직접 넘겨 PyAV 디코더를 우회한다."""
-    wav = dest / "audio.wav"
+def _audio16k(mp4: Path, dest: Path, t0: float | None = None,
+              t1: float | None = None) -> tuple[np.ndarray, int]:
+    """16kHz 모노 float32(-1~1) 오디오. whisper 에 배열로 직접 넘겨 PyAV 디코더를 우회한다.
+    t0/t1 을 주면 그 구간만 뽑는다(긴 원본 전체를 전사하지 않도록)."""
+    if t0 is None:
+        wav = dest / "audio.wav"
+        args = ["-i", str(mp4), "-ac", "1", "-ar", "16000", "-vn", str(wav)]
+    else:
+        wav = dest / f"audio_{t0:.2f}_{t1:.2f}.wav"
+        args = ["-ss", f"{t0:.3f}", "-t", f"{max(0.1, t1 - t0):.3f}", "-i", str(mp4),
+                "-ac", "1", "-ar", "16000", "-vn", str(wav)]
     if not wav.exists():
-        _run(["-i", str(mp4), "-ac", "1", "-ar", "16000", "-vn", str(wav)])
+        _run(args)
     with wave.open(str(wav), "rb") as w:
         sr = w.getframerate()
         a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
@@ -103,12 +157,9 @@ def download(url: str, dest: Path):
 
 
 # ---------------------------------------------------------------- 2) 전사
-def transcribe(mp4: Path, dest: Path) -> dict:
-    tj = dest / "transcript.json"
-    if tj.exists():
-        return json.loads(tj.read_text(encoding="utf-8"))
+def _run_whisper(audio: np.ndarray) -> dict:
+    """오디오 배열을 whisper small 로 전사(단어 타임스탬프 포함)."""
     from faster_whisper import WhisperModel
-    audio, _ = _audio16k(mp4, dest)                       # av 우회: 배열로 직접 전달
     # 기본 CPU(외부 DLL 불필요). GPU 는 CLIP_DEVICE=cuda 로 opt-in (cuBLAS/cuDNN 필요).
     want = os.environ.get("CLIP_DEVICE", "cpu").lower()
     attempts = [("cuda", "float16"), ("cpu", "int8")] if want == "cuda" else [("cpu", "int8")]
@@ -123,13 +174,34 @@ def transcribe(mp4: Path, dest: Path) -> dict:
                 for w in (s.words or []):
                     words.append({"start": w.start, "end": w.end, "word": w.word})
             print(f"[전사] whisper small on {dev} ({len(segments)}문장)")
-            data = {"language": info.language, "segments": segments, "words": words}
-            tj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-            return data
+            return {"language": info.language, "segments": segments, "words": words}
         except Exception as e:  # noqa: BLE001
             last = e
             print(f"[전사] {dev} 실패: {e}; 다음 장치로")
     raise SystemExit(f"[오류] 전사 실패: {last}")
+
+
+def transcribe(mp4: Path, dest: Path) -> dict:
+    """원본 전체 전사(캐시). 긴 영상엔 transcribe_window 를 권장."""
+    tj = dest / "transcript.json"
+    if tj.exists():
+        return json.loads(tj.read_text(encoding="utf-8"))
+    audio, _ = _audio16k(mp4, dest)                       # av 우회: 배열로 직접 전달
+    data = _run_whisper(audio)
+    tj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return data
+
+
+def transcribe_window(mp4: Path, dest: Path, t0: float, t1: float) -> dict:
+    """하이라이트 구간 [t0,t1] 만 전사한다 — 타임스탬프는 '클립 0초 기준'.
+    긴 원본 전체를 전사하지 않아 속도가 영상 길이와 거의 무관해진다(구간별 캐시)."""
+    tj = dest / f"transcript_{t0:.2f}_{t1:.2f}.json"
+    if tj.exists():
+        return json.loads(tj.read_text(encoding="utf-8"))
+    audio, _ = _audio16k(mp4, dest, t0, t1)               # 구간만 추출 → 0초 기준
+    data = _run_whisper(audio)
+    tj.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return data
 
 
 # ---------------------------------------------------------------- 3) 하이라이트
@@ -175,28 +247,69 @@ def build_captions(tr: dict, t0: float, t1: float) -> list[dict]:
 
 
 # ---------------------------------------------------------------- 5) 렌더
-def render(mp4: Path, t0: float, t1: float, entries: list[dict], hook: str, out: Path, dest: Path):
-    """세로 9:16 + 자막/훅 번인. ffmpeg 를 dest 안에서 돌려 필터에 절대경로(윈도우 콜론)를 안 쓴다."""
+# 템플릿 레이아웃(세로 1080x1920): [상단 밴드=우리 제목][가운데=소스 영상][하단 밴드=우리 자막]
+TOP_H = 360            # 상단 제목 밴드 높이(폰 상태바 안전영역 확보 위해 키움)
+TOP_COLOR = "0x16213E"  # 상단 밴드(진한 네이비)
+
+
+def render(mp4: Path, t0: float, t1: float, entries: list[dict], title: str,
+           out: Path, dest: Path, template: bool = True):
+    """세로 9:16 쇼츠. ffmpeg 를 dest 안에서 돌려 필터에 절대경로(윈도우 콜론)를 안 쓴다.
+
+    template=True(기본): 영상 전체화면 + 상단 볼드 제목 밴드만(하단 텍스트 없음).
+    template=False(--fill): 예전 방식. 영상 꽉 채우고 자막을 그 위에 겹침.
+    """
     w, h = SIZE
-    # 폰트를 dest 에 복사 → fontsdir=. (상대경로)
-    if FONT.exists() and not (dest / FONT.name).exists():
-        shutil.copy2(FONT, dest / FONT.name)
-    _write_ass(entries, hook, dest / "caps.ass")
-    chain = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
-             f"subtitles=caps.ass:fontsdir=.,format=yuv420p")
-    _run(["-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", str(mp4),
-          "-vf", chain, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-          "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
+    dur = t1 - t0
+    for f in (FONT, TITLE_FONT):          # 자막(Noto) + 제목(Black Han Sans) 둘 다 dest 로
+        if f.exists() and not (dest / f.name).exists():
+            shutil.copy2(f, dest / f.name)
+    _write_ass(entries, title, dur, dest / "caps.ass", template=template)
+
+    if template:
+        # 영상을 전체화면(9:16)으로 꽉 채우고, 상단에만 네이비 밴드를 덮어 볼드 제목.
+        #  → 하단 텍스트 없음. 상단만 꽉 차는 깔끔한 룩.
+        fc = (
+            f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={w}:{h},"
+            f"drawbox=x=0:y=0:w={w}:h={TOP_H}:color={TOP_COLOR}:t=fill,"
+            f"subtitles=caps.ass:fontsdir=.,format=yuv420p[v]"
+        )
+        _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4),
+              "-filter_complex", fc, "-map", "[v]", "-map", "0:a?",
+              "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",     # 소스마다 제각각인 음량을 유튜브 기준(-14 LUFS)으로 균일화
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+              "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
+    else:
+        chain = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
+                 f"subtitles=caps.ass:fontsdir=.,format=yuv420p")
+        _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4),
+              "-vf", chain, "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+              "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
 
 
 # ---------------------------------------------------------------- 6) 업로드(선택)
-def upload_private(out: Path, info: dict, channel: str) -> str:
+# 업로드 메타가 따로 없을 때 쓰는 기본 한국어 해시태그
+DEFAULT_TAGS_KO = ["해외영상", "해외반응", "실화", "사건사고", "해외쇼츠", "충격영상", "쇼츠"]
+
+
+def upload_private(out: Path, info: dict, channel: str,
+                   title: str = "", tags: list[str] | None = None, desc: str = "") -> str:
+    """유튜브 비공개 업로드. 제목·해시태그는 한국어로.
+
+    title: 우리 한국어 제목(비면 소스 제목 대신 'clip'). 보통 job 의 hook/yt_title 을 넘긴다.
+    tags:  한국어 태그 리스트(비면 DEFAULT_TAGS_KO).
+    """
     from autotube.config import load_channel
     from autotube.engines import youtube
     cfg = load_channel(channel)
     cfg.setdefault("youtube", {})["privacy"] = "private"
-    title = (info.get("title") or "clip")[:95]
-    plan = {"title": title, "description": "", "tags": []}
+    ttl = (title or "clip").replace("\r", " ").replace("\n", " ").strip()[:95]
+    tg = [t for t in (tags or DEFAULT_TAGS_KO) if t][:15]
+    hashtags = " ".join("#" + t.replace(" ", "") for t in tg[:5])      # 설명 상단 해시태그(한글)
+    description = (desc.strip() + "\n\n" if desc.strip() else "") + hashtags
+    plan = {"title": ttl, "description": description, "tags": tg}
     return youtube.upload(out, plan, cfg)
 
 
@@ -204,26 +317,39 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("url")
     ap.add_argument("--seconds", type=float, default=25.0, help="하이라이트 길이(초)")
-    ap.add_argument("--hook", default="", help="상단 훅 멘트 자막(비우면 생략)")
+    ap.add_argument("--hook", default="", help="상단 제목/훅 멘트(비우면 생략)")
     ap.add_argument("--no-captions", action="store_true",
                     help="하단 자막 생략(원본에 이미 자막이 박혀 있을 때)")
+    ap.add_argument("--ksubs", default="",
+                    help="한국어 번역 자막 JSON 파일 경로 [{start,end,text},..] (영어자막 위에 깔림)")
+    ap.add_argument("--fill", action="store_true",
+                    help="템플릿 없이 영상을 꽉 채우고 자막을 그 위에 겹침(예전 방식)")
     ap.add_argument("--upload", action="store_true", help="유튜브 비공개 업로드")
     ap.add_argument("--channel", default="world")
     a = ap.parse_args(argv)
 
-    vid = a.url.rsplit("/", 1)[-1].split("?")[0].split("&")[0] or "clip"
+    vid = video_id(a.url)
     dest = SOURCES / vid
     print(f"== 소스 {vid} ==")
     mp4, info = download(a.url, dest)
     print(f"[다운로드] {mp4.name}  ({info.get('view_count','?')} views)  {info.get('title','')[:50]}")
-    tr = transcribe(mp4, dest)
-    t0, t1 = pick_highlight(mp4, dest, a.seconds)
-    print(f"[하이라이트] {t0:.1f}s ~ {t1:.1f}s (길이 {t1 - t0:.1f}s)")
-    entries = [] if a.no_captions else build_captions(tr, t0, t1)
-    print(f"[자막] {len(entries)}개" + (" (생략)" if a.no_captions else ""))
+    t0, t1 = pick_highlight(mp4, dest, a.seconds)          # 먼저 구간 선택(빠른 오디오 스캔)
+    dur = t1 - t0
+    print(f"[하이라이트] {t0:.1f}s ~ {t1:.1f}s (길이 {dur:.1f}s)")
+    template = not a.fill
+    # 템플릿 모드: 제목 + (있으면)한국어 번역자막. --fill 이면 자동 영어자막을 영상 위에 겹침.
+    if template:
+        entries = []
+        if a.ksubs and Path(a.ksubs).exists():
+            entries = json.loads(Path(a.ksubs).read_text(encoding="utf-8"))
+            print(f"[자막] 한국어 번역 {len(entries)}개 (영어자막 위)")
+    else:
+        tr = transcribe_window(mp4, dest, t0, t1)          # 그 구간만 전사(0초 기준)
+        entries = [] if a.no_captions else build_captions(tr, 0.0, dur)
+        print(f"[자막] {len(entries)}개" + (" (생략)" if a.no_captions else ""))
     out = dest / "short.mp4"
-    render(mp4, t0, t1, entries, a.hook, out, dest)
-    print(f"[완성] {out}")
+    render(mp4, t0, t1, entries, a.hook, out, dest, template=template)
+    print(f"[완성] {out}  ({'템플릿' if template else '꽉채움'})")
     if a.upload:
         vid_id = upload_private(out, info, a.channel)
         print(f"[업로드] 비공개 → https://youtu.be/{vid_id}")
