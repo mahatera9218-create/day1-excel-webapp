@@ -19,10 +19,17 @@ CHANNELS = {
 }
 
 
-def fetch(key: str) -> dict:
-    u = "https://www.googleapis.com/youtube/v3/channels?" + urllib.parse.urlencode(
-        {"part": "snippet,statistics", "id": ",".join(CHANNELS.values()), "key": key})
-    with urllib.request.urlopen(u, timeout=30) as r:
+def fetch(key: str = "") -> dict:
+    # 키가 있으면 ?key= 로, 없으면 X-goog-api-key 헤더로(프록시가 주입한 네트워크 시크릿 사용).
+    params = {"part": "snippet,statistics", "id": ",".join(CHANNELS.values())}
+    headers = {}
+    if key:
+        params["key"] = key
+    else:
+        headers["X-goog-api-key"] = os.environ.get("YT_API_KEY", "proxy")
+    u = "https://www.googleapis.com/youtube/v3/channels?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(u, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as r:
         d = json.load(r)
     by = {it["id"]: it for it in d.get("items", [])}
     chans = {}
@@ -38,11 +45,10 @@ def fetch(key: str) -> dict:
 
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
-    if not argv:
-        print("usage: python -m clipper.stats_fetch <API_KEY> [out_dir]", file=sys.stderr)
-        return 2
-    key = argv[0]
-    out = argv[1] if len(argv) > 1 else os.path.join(os.getcwd(), "stats_out")
+    # 키는 선택: 인자로 주거나(로컬 테스트), 생략하면 프록시가 주입한 네트워크 시크릿 사용.
+    key = argv[0] if argv and not argv[0].startswith("/") else ""
+    rest = argv[1:] if key else argv
+    out = rest[0] if rest else os.path.join(os.getcwd(), "stats_out")
     os.makedirs(out, exist_ok=True)
     chans = fetch(key)
     now = int(time.time() * 1000)
