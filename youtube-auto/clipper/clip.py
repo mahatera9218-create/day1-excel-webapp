@@ -77,13 +77,14 @@ def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
     template=False(풀화면): 제목(훅)은 상단에 3.2초만, 자막은 하단에 겹침.
     """
     if template:
+        # 색: 네이비(밴드/박스)의 색상환 반대색 = 노랑(&H0000E6FF, #FFE600)으로 텍스트를 깔아 확 대비.
+        # 폰트 변주(시각 자극): 제목=크게(96)+밑줄, 자막=기울임(이탤릭)+중간크기(72)로 서로 다르게.
         styles = (
-            # 제목: 상단 밴드 안. Black Han Sans(두꺼움) 흰색 큰 글씨, 0~dur 고정. Alignment 8(상단중앙)
-            "Style: Title,Black Han Sans,86,&H00FFFFFF,&H00101828,&H00101828,0,0,0,0,100,100,0,0,1,8,0,8,60,60,150,1\n"
-            # 한국어 자막: 영어 자막 바로 위. 제목과 같은 두꺼운 폰트(Black Han Sans) 흰색
-            #   + 네이비 불투명 박스(BorderStyle 3, Outline=박스패딩). Black Han Sans 는 이미
-            #   굵은 단일 웨이트라 Bold=0. OutlineColour=&H003E2116 (네이비), MarginV 850 ≈ 영어자막 위.
-            "Style: KSub,Black Han Sans,64,&H00FFFFFF,&H003E2116,&H00000000,0,0,0,0,100,100,2,0,3,14,0,2,70,70,850,1\n\n"
+            # 제목: 상단 밴드 안. Black Han Sans(두꺼움) 노랑 큰 글씨 + 밑줄, 0~dur 고정. Alignment 8(상단중앙)
+            "Style: Title,Black Han Sans,96,&H0000E6FF,&H00101828,&H00101828,0,0,1,0,100,100,0,0,1,8,0,8,60,60,150,1\n"
+            # 한국어 자막: 영어 자막 바로 위. 같은 두꺼운 폰트(Black Han Sans) 노랑 + 이탤릭(기울임)
+            #   + 네이비 불투명 박스(BorderStyle 3, Outline=박스패딩). OutlineColour=&H003E2116 (네이비), MarginV 850.
+            "Style: KSub,Black Han Sans,72,&H0000E6FF,&H003E2116,&H00000000,0,1,0,0,100,100,2,0,3,16,0,2,70,70,850,1\n\n"
         )
         events = []
         if title.strip():
