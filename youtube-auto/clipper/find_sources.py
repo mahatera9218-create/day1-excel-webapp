@@ -345,9 +345,14 @@ def _git_push_feed(feed_path: Path) -> None:
 
 
 def _queued_or_done() -> set:
-    """이미 큐에 넣었거나(=jobs.jsonl) 이미 만든(short.mp4 존재) 영상 id — 피커에서 뺀다."""
+    """다시 피커에 올리면 안 되는 영상 id 모음 — 중복 방지.
+      - jobs.jsonl 에 큐로 넣은 것
+      - uploaded/*.json 으로 이미 업로드한 것(영구 제외)
+      - sources/<id>/short.mp4 로 이미 만든 것(PC 로컬)
+    """
     done = set()
-    jobs = Path(__file__).resolve().parent / "jobs.jsonl"
+    here = Path(__file__).resolve().parent
+    jobs = here / "jobs.jsonl"
     if jobs.exists():
         from clipper.clip import video_id
         for ln in jobs.read_text(encoding="utf-8").splitlines():
@@ -357,6 +362,16 @@ def _queued_or_done() -> set:
                     done.add(video_id(json.loads(ln).get("url", "")))
                 except (ValueError, KeyError):
                     pass
+    up = here / "uploaded"
+    if up.exists():
+        for f in up.glob("*.json"):
+            try:
+                m = json.loads(f.read_text(encoding="utf-8"))
+                vid = m.get("vid") or m.get("id")
+                if vid:
+                    done.add(vid)
+            except (ValueError, KeyError):
+                pass
     if SOURCES.exists():
         for d in SOURCES.iterdir():
             if (d / "short.mp4").exists():

@@ -125,8 +125,8 @@
   "market": "kr",
   "lang": "ko",
   "country": "KR",
-  "min_views": 3000000,
-  "days": 120,
+  "min_views": 2000000,
+  "days": 180,
   "tags": [
    "자연재해",
    "토네이도",
@@ -146,7 +146,17 @@
    "lightning strike caught on camera",
    "landslide caught on camera",
    "waterspout caught on camera",
-   "storm surge caught on camera"
+   "storm surge caught on camera",
+   "tsunami caught on camera",
+   "hurricane caught on camera",
+   "earthquake caught on camera cctv",
+   "avalanche caught on camera",
+   "hailstorm caught on camera",
+   "mudslide caught on camera",
+   "building collapse caught on camera",
+   "river flood rescue caught on camera",
+   "dust storm haboob caught on camera",
+   "wildfire caught on camera"
   ]
  }
 }
