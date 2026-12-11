@@ -13,9 +13,9 @@ ksubs: 한국어 번역 자막(영어 자막 '바로 위'에 네이비 박스+�
 같은 영상이라도 hook/seconds/ksubs 등이 바뀌면 재렌더한다(캐시된 다운로드는 재사용).
 
 중복도(재사용 콘텐츠) 회피용 변형 — kr 채널 기본 적용:
-  narrate(기본 true): 한국어 TTS 내레이션을 깔아 '해설 영상'화(원본음 14%로 덕킹).
-    대본은 narration([{start,text}]) 우선, 없으면 ksubs(번역 자막)를 그대로 더빙.
-    narrate:false 로 끄기. global 채널은 자동으로 적용 안 함. edge-tts 실패 시 자동 폴백.
+  narration(["핵심 멘트1","멘트2"]): 짧은 핵심 멘트 몇 줄만 한국어 TTS로 깔아 '해설 영상'화
+    (원본음 14% 덕킹). 자막 전체를 더빙하지 않아 싱크가 밀리지 않는다. narration 이 있을 때만 적용.
+    narrate:false 로 강제 끄기. global 채널은 적용 안 함. edge-tts 실패 시 자동 폴백.
   채널별 밴드색/강조색/음성 + 하단 진행바(progress, 기본 true)로 '틀에 박힘' 탈피.
 
 완료 판정:
@@ -111,19 +111,18 @@ def _do_upload(job: dict, out: Path, info: dict, vid: str, channel: str, hook: s
 
 
 def _narration_audio(job: dict, entries: list, dest, style: dict, mkt: str):
-    """내레이션 오디오를 만들어 경로를 돌려준다(실패/비해당 시 None → 기존 렌더로 폴백).
+    """핵심 내레이션 오디오를 만들어 경로를 돌려준다(없거나 실패 시 None → 기존 렌더로 폴백).
 
-    - 기본 ON(narrate 미지정 시 True). job["narrate"]=False 면 끔.
-    - 대본: job["narration"]([{start,text}]) 우선, 없으면 ksubs(번역 자막)를 그대로 더빙.
-    - global 시장(영어)은 한국어 내레이션을 깔지 않는다.
+    - '핵심만 간단히' 방식: job["narration"](짧은 문자열 몇 줄)이 있을 때만 깐다.
+      자막 전체를 더빙하지 않으므로 싱크가 밀릴 일이 없다.
+    - job["narrate"]=False 면 끔. global 시장(영어)은 한국어 내레이션을 깔지 않는다.
     """
     from clipper import clip
     if mkt != "kr" or not job.get("narrate", True):
         return None
-    lines = job.get("narration")
+    lines = job.get("narration")        # 명시된 핵심 멘트만 사용(ksubs 전체 더빙 안 함)
     if not lines:
-        lines = [{"start": e.get("start", 0.0), "text": e.get("text", "")}
-                 for e in (entries or [])]
+        return None
     return clip.tts_narration(lines, dest, voice=style.get("voice", "ko-KR-SunHiNeural"))
 
 

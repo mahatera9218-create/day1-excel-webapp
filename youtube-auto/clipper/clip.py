@@ -281,15 +281,28 @@ def _has_audio(mp4) -> bool:
 
 
 # ---------------------------------------------------------------- TTS 내레이션(PC 전용)
-def tts_narration(lines: list[dict], dest: Path, voice: str = "ko-KR-SunHiNeural") -> Path | None:
-    """한국어 대본을 edge-tts(무료, 키 불필요)로 음성 합성해 하나의 내레이션 트랙으로 만든다.
+NARR_START = 0.4       # 첫 줄 시작 시점(초)
+NARR_GAP = 0.35        # 줄 사이 간격(초)
 
-    lines: [{"start": float, "text": "..."}]  — 각 줄을 start 시점에 배치.
+
+def tts_narration(lines, dest: Path, voice: str = "ko-KR-SunHiNeural") -> Path | None:
+    """핵심 멘트 몇 줄을 edge-tts(무료, 키 불필요)로 합성해 하나의 내레이션 트랙으로.
+
+    lines: 짧은 문자열들의 리스트(권장) 또는 [{"text": "..."}] / [{"start","text"}].
+      '핵심만 간단히' 방식 — 자막 한 줄 한 줄에 맞추지 않는다. 그래서 싱크가 밀릴 일이 없다.
+      start 를 주지 않으면 앞머리(0.4s)부터 '합성된 실제 길이+간격'만큼 순차 배치한다.
     반환: narration.m4a 경로(성공) 또는 None(edge-tts 미설치/실패 → 기존 렌더로 폴백).
     edge-tts 는 MS 서버(인터넷) 호출이라 PC(워처)에서만 동작한다.
     """
-    lines = [l for l in (lines or []) if str(l.get("text", "")).strip()]
-    if not lines:
+    norm = []
+    for l in (lines or []):
+        if isinstance(l, str):
+            t, st = l.strip(), None
+        else:
+            t, st = str(l.get("text", "")).strip(), l.get("start")
+        if t:
+            norm.append((st, t))
+    if not norm:
         return None
     try:
         import asyncio
@@ -297,25 +310,30 @@ def tts_narration(lines: list[dict], dest: Path, voice: str = "ko-KR-SunHiNeural
     except Exception as e:  # noqa: BLE001
         print(f"[TTS] edge-tts 사용 불가({e}) — 내레이션 생략")
         return None
-    parts = []
+    mp3s = []
     try:
-        for i, ln in enumerate(lines):
+        for i, (_, t) in enumerate(norm):
             mp3 = dest / f"nar_{i}.mp3"
             if not mp3.exists():
-                asyncio.run(edge_tts.Communicate(str(ln["text"]).strip(), voice).save(str(mp3)))
-            parts.append((float(ln.get("start", 0.0)), mp3))
+                asyncio.run(edge_tts.Communicate(t, voice).save(str(mp3)))
+            mp3s.append(mp3)
     except Exception as e:  # noqa: BLE001
         print(f"[TTS] 합성 실패({e}) — 내레이션 생략")
         return None
-    # 각 조각을 start(ms)만큼 지연 후 하나로 믹스(normalize=0: 음량 유지)
+    # 시작 시점 결정: start 가 주어지면 그대로, 아니면 '실제 길이+간격'으로 순차(겹침=0 → 싱크문제 없음)
+    starts, cursor = [], NARR_START
+    for (st, _), mp3 in zip(norm, mp3s):
+        s = float(st) if st is not None else cursor
+        starts.append(s)
+        cursor = s + max(0.3, _probe(mp3)) + NARR_GAP
     inputs, filt, labels = [], [], []
-    for i, (start, mp3) in enumerate(parts):
+    for i, (s, mp3) in enumerate(zip(starts, mp3s)):
         inputs += ["-i", str(mp3)]
-        ms = max(0, int(round(start * 1000)))
+        ms = max(0, int(round(s * 1000)))
         filt.append(f"[{i}:a]adelay={ms}|{ms}[d{i}]")
         labels.append(f"[d{i}]")
     out = dest / "narration.m4a"
-    n = len(parts)
+    n = len(mp3s)
     mix = "".join(labels) + f"amix=inputs={n}:normalize=0:dropout_transition=0[a]"
     fc = ";".join(filt + [mix])
     try:
@@ -325,7 +343,7 @@ def tts_narration(lines: list[dict], dest: Path, voice: str = "ko-KR-SunHiNeural
     except subprocess.CalledProcessError as e:  # noqa: BLE001
         print(f"[TTS] 믹스 실패({e}) — 내레이션 생략")
         return None
-    print(f"[TTS] 내레이션 {n}줄 합성 완료({voice})")
+    print(f"[TTS] 핵심 내레이션 {n}줄 합성({voice})")
     return out
 
 

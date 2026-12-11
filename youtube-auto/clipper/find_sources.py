@@ -172,9 +172,11 @@ def collect(channel: str, days: int, min_views: int, per_query: int,
             "velocity": round(views / age_days),
             "thumb": thumb,
             "kind": kind,
-            # 중복도 회피 점수: 급상승(velocity)은 살리되, 조회수가 지나치게 큰
-            #   '모두가 퍼간' 메가클립은 포화 페널티로 눌러 덜 퍼진 쪽을 올린다.
-            "score": round(views / age_days / (1 + views / 30_000_000.0)),
+            # 중복도 회피 점수: 급상승(velocity=views/age)은 살리고, 조회수가 지나치게 큰
+            #   '모두가 퍼간' 메가클립은 포화 페널티로 누르고, 갓 올라온 것엔 신선도 가중.
+            #   → '어제 올라왔는데 터진' 영상이 상위로.
+            "score": round(views / age_days / (1 + views / 30_000_000.0)
+                           * (1 + 10.0 / (age_days + 10.0))),
         })
     pool.sort(key=lambda r: r["views"], reverse=True)
     rows = [r for r in pool if r["views"] >= min_views]
@@ -414,11 +416,16 @@ def main(argv=None):
     if a.accumulate:
         lib_path = chan_dir / "library.json"
         merged = _merge_library(_load_library(lib_path), rows)
-        # 누적분 중 score 가 없던 과거 항목은 즉석 보강(velocity/포화 페널티)
+        # 누적분은 매번 score 재계산(신선도 가중이 날짜에 따라 바뀌므로)
+        now = datetime.now(timezone.utc)
         for r in merged:
-            if "score" not in r:
-                v, vel = r.get("views", 0) or 0, r.get("velocity", 0) or 0
-                r["score"] = round(vel / (1 + v / 30_000_000.0))
+            v, vel = r.get("views", 0) or 0, r.get("velocity", 0) or 0
+            try:
+                age = max(0.25, (now - datetime.fromisoformat(
+                    r.get("published", "").replace("Z", "+00:00"))).total_seconds() / 86400)
+            except ValueError:
+                age = 30.0
+            r["score"] = round(vel / (1 + v / 30_000_000.0) * (1 + 10.0 / (age + 10.0)))
         merged.sort(key=lambda r: r.get("score", r.get("velocity", 0)), reverse=True)
         skip = _queued_or_done()
         fresh = [r for r in merged if r["id"] not in skip]      # 아직 안 고른 것만 피커에
