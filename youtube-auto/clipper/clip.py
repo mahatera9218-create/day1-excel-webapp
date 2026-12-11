@@ -93,7 +93,9 @@ def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
         for e in entries:   # 한국어 번역 자막(있으면)
             txt = str(e["text"]).strip().replace("\r", " ").replace("\n", "\\N")
             if txt:
-                events.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},KSub,{txt}")
+                # 페이드 인/아웃(시각 자극 + 틀에 박힘 탈출). \fad(in_ms,out_ms)
+                events.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},KSub,"
+                              f"{{\\fad(120,120)}}{txt}")
     else:
         styles = (
             "Style: Main,Noto Sans KR,54,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,70,70,240,1\n"
@@ -250,18 +252,102 @@ def build_captions(tr: dict, t0: float, t1: float) -> list[dict]:
 # ---------------------------------------------------------------- 5) 렌더
 # 템플릿 레이아웃(세로 1080x1920): [상단 밴드=우리 제목][가운데=소스 영상][하단 밴드=우리 자막]
 TOP_H = 360            # 상단 제목 밴드 높이(폰 상태바 안전영역 확보 위해 키움)
-TOP_COLOR = "0x16213E"  # 상단 밴드(진한 네이비)
+TOP_COLOR = "0x16213E"  # 상단 밴드(진한 네이비) — 기본값
+
+# 채널별 시각 변주(틀에 박힘=비진정성 회피). band=상단밴드색(0xRRGGBB), accent=진행바/강조색,
+# voice=TTS 내레이션 음성(채널마다 다르게 해 '대량 생산' 느낌 제거).
+STYLE = {
+    "world":    {"band": "0x16213E", "accent": "0xE63946", "voice": "ko-KR-InJoonNeural"},   # 네이비/레드
+    "animals":  {"band": "0x14281E", "accent": "0x2ED47A", "voice": "ko-KR-SunHiNeural"},     # 딥그린/민트
+    "sports":   {"band": "0x1E1405", "accent": "0xF4A261", "voice": "ko-KR-HyunsuMultilingualNeural"},  # 브라운/오렌지
+    "fails":    {"band": "0x201433", "accent": "0xC77DFF", "voice": "ko-KR-SunHiNeural"},      # 퍼플/라벤더
+    "disaster": {"band": "0x071A24", "accent": "0x00B4D8", "voice": "ko-KR-InJoonNeural"},     # 딥틸/시안
+}
+
+
+def style_for(channel: str) -> dict:
+    s = dict(STYLE.get(channel, {}))
+    s.setdefault("band", TOP_COLOR)
+    s.setdefault("accent", "0x00E6FF")
+    s.setdefault("voice", "ko-KR-SunHiNeural")
+    return s
+
+
+def _has_audio(mp4) -> bool:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a",
+                          "-show_entries", "stream=index", "-of", "csv=p=0", str(mp4)],
+                         capture_output=True, text=True)
+    return bool(out.stdout.strip())
+
+
+# ---------------------------------------------------------------- TTS 내레이션(PC 전용)
+def tts_narration(lines: list[dict], dest: Path, voice: str = "ko-KR-SunHiNeural") -> Path | None:
+    """한국어 대본을 edge-tts(무료, 키 불필요)로 음성 합성해 하나의 내레이션 트랙으로 만든다.
+
+    lines: [{"start": float, "text": "..."}]  — 각 줄을 start 시점에 배치.
+    반환: narration.m4a 경로(성공) 또는 None(edge-tts 미설치/실패 → 기존 렌더로 폴백).
+    edge-tts 는 MS 서버(인터넷) 호출이라 PC(워처)에서만 동작한다.
+    """
+    lines = [l for l in (lines or []) if str(l.get("text", "")).strip()]
+    if not lines:
+        return None
+    try:
+        import asyncio
+        import edge_tts  # type: ignore
+    except Exception as e:  # noqa: BLE001
+        print(f"[TTS] edge-tts 사용 불가({e}) — 내레이션 생략")
+        return None
+    parts = []
+    try:
+        for i, ln in enumerate(lines):
+            mp3 = dest / f"nar_{i}.mp3"
+            if not mp3.exists():
+                asyncio.run(edge_tts.Communicate(str(ln["text"]).strip(), voice).save(str(mp3)))
+            parts.append((float(ln.get("start", 0.0)), mp3))
+    except Exception as e:  # noqa: BLE001
+        print(f"[TTS] 합성 실패({e}) — 내레이션 생략")
+        return None
+    # 각 조각을 start(ms)만큼 지연 후 하나로 믹스(normalize=0: 음량 유지)
+    inputs, filt, labels = [], [], []
+    for i, (start, mp3) in enumerate(parts):
+        inputs += ["-i", str(mp3)]
+        ms = max(0, int(round(start * 1000)))
+        filt.append(f"[{i}:a]adelay={ms}|{ms}[d{i}]")
+        labels.append(f"[d{i}]")
+    out = dest / "narration.m4a"
+    n = len(parts)
+    mix = "".join(labels) + f"amix=inputs={n}:normalize=0:dropout_transition=0[a]"
+    fc = ";".join(filt + [mix])
+    try:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *inputs,
+                        "-filter_complex", fc, "-map", "[a]",
+                        "-c:a", "aac", "-b:a", "160k", str(out)], check=True, cwd=str(dest))
+    except subprocess.CalledProcessError as e:  # noqa: BLE001
+        print(f"[TTS] 믹스 실패({e}) — 내레이션 생략")
+        return None
+    print(f"[TTS] 내레이션 {n}줄 합성 완료({voice})")
+    return out
 
 
 def render(mp4: Path, t0: float, t1: float, entries: list[dict], title: str,
-           out: Path, dest: Path, template: bool = True):
+           out: Path, dest: Path, template: bool = True,
+           narration: Path | str | None = None, style: dict | None = None,
+           progress: bool = True):
     """세로 9:16 쇼츠. ffmpeg 를 dest 안에서 돌려 필터에 절대경로(윈도우 콜론)를 안 쓴다.
 
     template=True(기본): 영상 전체화면 + 상단 볼드 제목 밴드만(하단 텍스트 없음).
     template=False(--fill): 예전 방식. 영상 꽉 채우고 자막을 그 위에 겹침.
+
+    narration: TTS 내레이션 오디오(있으면 원본음을 줄이고 그 위에 믹스 → '해설 영상'화).
+    style:     채널별 변주(band=상단밴드색, accent=진행바색). 없으면 기본값.
+    progress:  하단에 진행바(움직임 추가 → 틀에 박힘 탈피).
     """
     w, h = SIZE
     dur = t1 - t0
+    style = style or {}
+    band = style.get("band", TOP_COLOR)
+    accent = style.get("accent", "0x00E6FF")
+    narr = Path(narration) if narration and Path(narration).exists() else None
     for f in (FONT, TITLE_FONT):          # 자막(Noto) + 제목(Black Han Sans) 둘 다 dest 로
         if f.exists() and not (dest / f.name).exists():
             shutil.copy2(f, dest / f.name)
@@ -271,22 +357,37 @@ def render(mp4: Path, t0: float, t1: float, entries: list[dict], title: str,
         # 블러 배경 채우기: 소스 영상 '전체'를 선명하게(확대 없이) 중앙에 넣고,
         # 위·아래 빈 공간은 같은 영상을 꽉 채워 흐리게 깐 배경으로 채운다.
         #  → 3.5배 확대가 없어 선명하고, 그림이 잘리지 않는다. 상단 네이비 제목 밴드 유지.
-        fc = (
+        # 진행바: 하단에 accent 색 막대가 시간(t)에 비례해 차오른다(움직임=독창성).
+        prog = (f"drawbox=x=0:y={h-12}:w='{w}*t/{dur:.3f}':h=12:color={accent}@0.92:t=fill,"
+                if progress else "")
+        vfc = (
             "[0:v]split=2[bg][fg];"
-            # 배경: 꽉 채운 뒤 강하게 블러
             f"[bg]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
             f"crop={w}:{h},gblur=sigma=22[bgb];"
-            # 전경: 프레임 안에 '전체'가 들어오도록 축소만(확대 최소화)
             f"[fg]scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos[fgs];"
             "[bgb][fgs]overlay=(W-w)/2:(H-h)/2[cmp];"
-            f"[cmp]drawbox=x=0:y=0:w={w}:h={TOP_H}:color={TOP_COLOR}:t=fill,"
-            f"subtitles=caps.ass:fontsdir=.,format=yuv420p[v]"
+            f"[cmp]drawbox=x=0:y=0:w={w}:h={TOP_H}:color={band}:t=fill,"
+            f"{prog}subtitles=caps.ass:fontsdir=.,format=yuv420p[v]"
         )
-        _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4),
-              "-filter_complex", fc, "-map", "[v]", "-map", "0:a?",
-              "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",     # 소스마다 제각각인 음량을 유튜브 기준(-14 LUFS)으로 균일화
-              "-c:v", "libx264", "-preset", "fast", "-crf", "18",   # 화질 개선(crf 20→18, 선명도↑)
-              "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
+        if narr:
+            # 원본음을 14%로 줄이고(덕킹) 내레이션을 그 위에 믹스 → 유튜브 기준 음량으로 정규화.
+            has_a = _has_audio(mp4)
+            if has_a:
+                afc = ("[0:a]volume=0.14[duck];"
+                       "[duck][1:a]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+                       "loudnorm=I=-14:TP=-1.5:LRA=11[a]")
+            else:
+                afc = "[1:a]loudnorm=I=-14:TP=-1.5:LRA=11[a]"
+            _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4), "-i", str(narr),
+                  "-filter_complex", vfc + ";" + afc, "-map", "[v]", "-map", "[a]",
+                  "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                  "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
+        else:
+            _run(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(mp4),
+                  "-filter_complex", vfc, "-map", "[v]", "-map", "0:a?",
+                  "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+                  "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                  "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name], cwd=dest)
     else:
         chain = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
                  f"subtitles=caps.ass:fontsdir=.,format=yuv420p")

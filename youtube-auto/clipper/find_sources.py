@@ -49,8 +49,14 @@ HANGUL = re.compile(r"[가-힣]")
 # 게임/스트리머 플레이 영상(실사 아님) → 아예 제외
 GAME = re.compile(r"\b(gta|gameplay|game\s?play|minecraft|roblox|fortnite|ishowspeed|"
                   r"speedrun|rampage|walkthrough|playthrough|nextbot)\b", re.I)
-# 이미 남이 편집한 짜집기/리액션/모음(원본 아님) → 기본 제외
-EDIT = re.compile(r"(compilation|reaction|reaction\s*video|montage|\bvs\b|best\s*of|top\s*\d{1,2}\b)", re.I)
+# 이미 남이 편집한 짜집기/리액션/모음(원본 아님) → 기본 제외.
+# 컴필은 재사용 정책에 특히 취약 → 신호를 넓게 잡는다(단일 사건 클립은 유지).
+EDIT = re.compile(
+    r"(compilation|reaction(\s*video)?|montage|\bvs\b|best\s*of|top\s*\d{1,2}\b|"
+    r"craziest|funniest|wildest|scariest|dumbest|stupidest|\bidiots?\b|"
+    r"\bmoments\b|fails\s+of|weekly\s+fails|"
+    r"\d{2,}\s*(?:fails|moments|times|clips|idiots|wins|minutes))",
+    re.I)
 
 
 def classify(title: str) -> str:
@@ -166,10 +172,13 @@ def collect(channel: str, days: int, min_views: int, per_query: int,
             "velocity": round(views / age_days),
             "thumb": thumb,
             "kind": kind,
+            # 중복도 회피 점수: 급상승(velocity)은 살리되, 조회수가 지나치게 큰
+            #   '모두가 퍼간' 메가클립은 포화 페널티로 눌러 덜 퍼진 쪽을 올린다.
+            "score": round(views / age_days / (1 + views / 30_000_000.0)),
         })
     pool.sort(key=lambda r: r["views"], reverse=True)
     rows = [r for r in pool if r["views"] >= min_views]
-    rows.sort(key=lambda r: r["velocity"], reverse=True)
+    rows.sort(key=lambda r: r["score"], reverse=True)
     # 진단: 통과 0개여도 실제 분포를 보여줘 기준을 잡게 한다.
     print(f"[진단] 제외 — 한국편집 {n_kor} · 게임 {n_game} · 편집본 {n_edit}")
     print(f"[진단] 해외 실사원본 {len(pool)}개 중 {min_views:,}뷰↑ = {len(rows)}개")
@@ -405,7 +414,12 @@ def main(argv=None):
     if a.accumulate:
         lib_path = chan_dir / "library.json"
         merged = _merge_library(_load_library(lib_path), rows)
-        merged.sort(key=lambda r: r.get("velocity", 0), reverse=True)
+        # 누적분 중 score 가 없던 과거 항목은 즉석 보강(velocity/포화 페널티)
+        for r in merged:
+            if "score" not in r:
+                v, vel = r.get("views", 0) or 0, r.get("velocity", 0) or 0
+                r["score"] = round(vel / (1 + v / 30_000_000.0))
+        merged.sort(key=lambda r: r.get("score", r.get("velocity", 0)), reverse=True)
         skip = _queued_or_done()
         fresh = [r for r in merged if r["id"] not in skip]      # 아직 안 고른 것만 피커에
         # 상위 40개 썸네일을 base64 로 받아둔다(아티팩트가 외부 이미지를 못 불러오므로 데이터에 박음).
@@ -414,7 +428,7 @@ def main(argv=None):
         lib_path.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
         write_html(fresh, chan_dir / "candidates.html")
         # 클로드(클라우드)가 읽을 피드 — git 에 올려 폰 갤러리/채팅에서 고르기 용(썸네일 포함, 상위 40개)
-        feed_fields = ("id", "url", "title", "channel", "views", "velocity",
+        feed_fields = ("id", "url", "title", "channel", "views", "velocity", "score",
                        "duration_sec", "published", "kind", "thumb_data")
         feed = [{**{k: r.get(k) for k in feed_fields}, "source_channel": a.channel}
                 for r in fresh[:40]]
