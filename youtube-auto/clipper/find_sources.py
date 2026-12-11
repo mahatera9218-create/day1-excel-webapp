@@ -55,11 +55,21 @@ EDIT = re.compile(
     r"(compilation|reaction(\s*video)?|montage|\bvs\b|best\s*of|top\s*\d{1,2}\b|"
     r"craziest|funniest|wildest|scariest|dumbest|stupidest|\bidiots?\b|"
     r"\bmoments\b|fails\s+of|weekly\s+fails|"
-    r"\d{2,}\s*(?:fails|moments|times|clips|idiots|wins|minutes))",
+    r"\d{2,}\s*(?:fails|moments|times|clips|idiots|wins|minutes)|"
+    r"^\s*\d{1,3}\s+\S|"                                    # 숫자로 시작하는 리스티클: "10 Incredible", "75 Monster Waves"
+    r"\bmost\s+(?:unbelievable|incredible|amazing|insane|epic|shocking|dangerous|wild|craziest)\b|"
+    r"\b(?:encounters?|rescues?)\b|"                        # "animal encounters/rescues" 몽타주 표지
+    r"classement|\branking\b|"
+    r"\bever\b)",                                           # "...Ever Caught on Camera"
     re.I)
 
+# 이 장르에서 10분 넘는 영상은 사실상 전부 모음(montage) — 길이로도 컷
+EDIT_MAX_SEC = 600
 
-def classify(title: str) -> str:
+
+def classify(title: str, duration_sec: int = 0) -> str:
+    if duration_sec and duration_sec >= EDIT_MAX_SEC:
+        return "edit"
     return "edit" if EDIT.search(title) else "real"
 
 
@@ -146,7 +156,7 @@ def collect(channel: str, days: int, min_views: int, per_query: int,
         if GAME.search(title):                          # 게임/스트리머 플레이 제외
             n_game += 1
             continue
-        kind = classify(title)
+        kind = classify(title, _iso_dur_to_sec(cd.get("duration", "")))
         if kind == "edit" and not keep_edit:            # 편집본/리액션/모음 제외
             n_edit += 1
             continue
