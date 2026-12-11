@@ -60,11 +60,36 @@ def _ass_head() -> str:
     return (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
-        f"PlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+        f"PlayResX: {w}\nPlayResY: {h}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, "
         "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
+
+
+def _wrap_ko(text: str, max_chars: int = 13) -> str:
+    """긴 한국어 한 줄을 max_chars 기준으로 \\N 줄바꿈(단어 우선, 안 되면 글자 단위).
+    화면 밖으로 삐져나가지 않게 자막/제목에 쓴다. 기존 \\N 은 유지."""
+    def wrap_line(s: str) -> list:
+        s = s.strip()
+        if len(s) <= max_chars:
+            return [s] if s else []
+        lines, cur = [], ""
+        for w in s.split(" "):
+            if cur and len(cur) + 1 + len(w) > max_chars:
+                lines.append(cur)
+                cur = ""
+            cur = w if not cur else f"{cur} {w}"
+            while len(cur) > max_chars:                 # 한 단어가 너무 길면 강제 분할
+                lines.append(cur[:max_chars])
+                cur = cur[max_chars:]
+        if cur:
+            lines.append(cur)
+        return lines
+    out = []
+    for seg in text.split("\\N"):
+        out.extend(wrap_line(seg))
+    return "\\N".join(out)
 
 
 def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
@@ -84,14 +109,15 @@ def _write_ass(entries: list[dict], title: str, dur: float, path: Path,
             "Style: Title,Black Han Sans,96,&H0000E6FF,&H00101828,&H00101828,0,0,1,0,100,100,0,0,1,8,0,8,60,60,150,1\n"
             # 한국어 자막: 영어 자막 바로 위. 같은 두꺼운 폰트(Black Han Sans) 노랑 + 이탤릭(기울임)
             #   + 네이비 불투명 박스(BorderStyle 3, Outline=박스패딩). OutlineColour=&H003E2116 (네이비), MarginV 850.
-            "Style: KSub,Black Han Sans,72,&H0000E6FF,&H003E2116,&H00000000,0,1,0,0,100,100,2,0,3,16,0,2,70,70,850,1\n\n"
+            "Style: KSub,Black Han Sans,60,&H0000E6FF,&H003E2116,&H00000000,0,1,0,0,100,100,2,0,3,16,0,2,60,60,840,1\n\n"
         )
         events = []
         if title.strip():
-            ttl = title.strip().replace("\r", " ").replace("\n", "\\N")   # 두 줄은 \N
+            ttl = _wrap_ko(title.strip().replace("\r", " ").replace("\n", "\\N"), max_chars=10)   # 두 줄은 \N, 길면 추가 줄바꿈
             events.append(f"Dialogue: 0,{_ass_ts(0)},{_ass_ts(dur)},Title,{ttl}")
         for e in entries:   # 한국어 번역 자막(있으면)
-            txt = str(e["text"]).strip().replace("\r", " ").replace("\n", "\\N")
+            raw = str(e["text"]).strip().replace("\r", " ").replace("\n", " ")
+            txt = _wrap_ko(raw, max_chars=13)   # 13자 넘으면 자동 줄바꿈 → 화면 안
             if txt:
                 # 페이드 인/아웃(시각 자극 + 틀에 박힘 탈출). \fad(in_ms,out_ms)
                 events.append(f"Dialogue: 0,{_ass_ts(e['start'])},{_ass_ts(e['end'])},KSub,"
