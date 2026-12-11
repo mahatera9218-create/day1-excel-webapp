@@ -17,16 +17,8 @@ on:
         description: "유튜브 자동 업로드 (기본 true=비공개 업로드; false=렌더만)"
         required: false
         default: "true"
-  # ★ 주 트리거: 검수가 끝나면 youtube-auto/.render-queue 에 한 줄 추가·push → '즉시' 렌더.
-  # (GitHub schedule 은 자주 지연·누락돼서 믿을 수 없다. push 이벤트는 바로 뜬다.)
-  push:
-    branches: [main]
-    paths:
-      - "youtube-auto/episodes/world/**"   # 드래퍼/검수가 새 에피소드를 push하면 즉시 렌더
-      - "youtube-auto/.render-queue"        # 수동으로 렌더를 걸고 싶을 때 이 파일에 한 줄 추가·push
-  # 백업 스케줄 (push 를 놓쳤을 때 대비). 03:50 UTC ≈ 한국 12:50.
-  schedule:
-    - cron: "50 3 * * *"      # 백업: 승인된 2편 렌더 + 유튜브 비공개 업로드
+  # 자동 실행(push·schedule)은 2026-12-11 꺼 둠 — 더 이상 쓰지 않음.
+  # 다시 쓰려면 git 기록에서 이 자리에 있던 push/schedule 트리거를 되살리면 된다.
 
 concurrency:
   group: render-${{ github.event.inputs.channel || 'all' }}
