@@ -70,7 +70,7 @@ def _sig(job: dict) -> str:
                       ("hook", "seconds", "upload", "fill", "ksubs", "t0", "t1",
                        "yt_title", "yt_tags", "yt_desc", "channel",
                        "no_captions", "no_translate",
-                       "narrate", "narration", "progress", "rev")},   # rev: 강제 재렌더용
+                       "narrate", "narration", "progress", "reupload", "rev")},   # rev: 강제 재렌더용
                      sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
 
@@ -140,6 +140,12 @@ def process(job: dict) -> str:
     hook = job.get("hook", "")
     style = clip.style_for(channel)               # 채널별 밴드색/강조색/음성
     progress = job.get("progress", True)
+
+    # ★중복 업로드 방지(최우선): 한 번 업로드된 영상은 sig/코드가 바뀌어도 다시 올리지 않는다.
+    #   (예전엔 _sig 가 바뀌면 재렌더→재업로드가 돼 중복 업로드가 났다.)
+    #   의도적으로 새 버전(내레이션 등)으로 교체하려면 job 에 "reupload": true 를 줘야만 재작업한다.
+    if job.get("upload") and up_marker.exists() and not job.get("reupload"):
+        return ""
 
     rendered = out.exists() and marker.exists() and marker.read_text().strip() == sig
     if rendered and (not job.get("upload") or up_marker.exists()):
