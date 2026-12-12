@@ -285,7 +285,7 @@ TOP_COLOR = "0x16213E"  # 상단 밴드(진한 네이비) — 기본값
 STYLE = {
     "world":    {"band": "0x16213E", "accent": "0xE63946", "voice": "ko-KR-InJoonNeural"},   # 네이비/레드
     "animals":  {"band": "0x14281E", "accent": "0x2ED47A", "voice": "ko-KR-SunHiNeural"},     # 딥그린/민트
-    "sports":   {"band": "0x1E1405", "accent": "0xF4A261", "voice": "ko-KR-HyunsuMultilingualNeural"},  # 브라운/오렌지
+    "sports":   {"band": "0x1E1405", "accent": "0xF4A261", "voice": "ko-KR-InJoonNeural"},  # 브라운/오렌지 (Hyunsu 불안정 → InJoon)
     "fails":    {"band": "0x201433", "accent": "0xC77DFF", "voice": "ko-KR-SunHiNeural"},      # 퍼플/라벤더
     "disaster": {"band": "0x071A24", "accent": "0x00B4D8", "voice": "ko-KR-InJoonNeural"},     # 딥틸/시안
 }
@@ -336,32 +336,71 @@ def tts_narration(lines, dest: Path, voice: str = "ko-KR-SunHiNeural") -> Path |
     except Exception as e:  # noqa: BLE001
         print(f"[TTS] edge-tts 사용 불가({e}) — 내레이션 생략")
         return None
-    mp3s = []
-    try:
-        for i, (_, t) in enumerate(norm):
-            mp3 = dest / f"nar_{i}.mp3"
-            if not mp3.exists():
-                asyncio.run(edge_tts.Communicate(t, voice).save(str(mp3)))
-            mp3s.append(mp3)
-    except Exception as e:  # noqa: BLE001
-        print(f"[TTS] 합성 실패({e}) — 내레이션 생략")
+    import time
+    # 안정적인 폴백 보이스(오래된 표준 보이스 — Multilingual 계열은 'No audio received' 가 잦음)
+    fallback = [v for v in ("ko-KR-SunHiNeural", "ko-KR-InJoonNeural") if v != voice]
+
+    def _valid(p: Path) -> bool:
+        try:
+            return p.exists() and p.stat().st_size > 200 and _probe(p) > 0.05
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _synth_one(text: str, mp3: Path) -> bool:
+        """한 줄 합성: 캐시 재사용 → 보이스 폴백 → 재시도. 유효 mp3 만 True."""
+        if _valid(mp3):
+            return True
+        for v in (voice, *fallback):
+            for attempt in range(3):
+                try:
+                    if mp3.exists():
+                        mp3.unlink()
+                except OSError:
+                    pass
+                try:
+                    asyncio.run(edge_tts.Communicate(text, v).save(str(mp3)))
+                except Exception:  # noqa: BLE001  (No audio received / 네트워크 등)
+                    time.sleep(0.6 * (attempt + 1))
+                    continue
+                if _valid(mp3):
+                    return True
+                time.sleep(0.6 * (attempt + 1))
+        return False
+
+    # 합성: 실패한 줄은 '건너뛰고' 성공한 줄만 사용(통째 생략하지 않는다)
+    good = []   # (start, mp3)
+    for i, (st, t) in enumerate(norm):
+        mp3 = dest / f"nar_{i}.mp3"
+        if _synth_one(t, mp3):
+            good.append((st, mp3))
+        else:
+            print(f"[TTS] {i+1}번째 줄 합성 실패 — 그 줄만 건너뜀")
+    if not good:
+        print("[TTS] 전 줄 합성 실패 — 내레이션 생략")
         return None
-    # 시작 시점 결정: start 가 주어지면 그대로, 아니면 '실제 길이+간격'으로 순차(겹침=0 → 싱크문제 없음)
+
+    # 시작 시점: start 가 주어지면 그대로, 아니면 '실제 길이+간격'으로 순차(겹침=0 → 싱크문제 없음)
     starts, cursor = [], NARR_START
-    for (st, _), mp3 in zip(norm, mp3s):
+    for st, mp3 in good:
         s = float(st) if st is not None else cursor
         starts.append(s)
         cursor = s + max(0.3, _probe(mp3)) + NARR_GAP
+
+    out = dest / "narration.m4a"
+    n = len(good)
     inputs, filt, labels = [], [], []
-    for i, (s, mp3) in enumerate(zip(starts, mp3s)):
+    for i, (s, (_, mp3)) in enumerate(zip(starts, good)):
         inputs += ["-i", str(mp3)]
         ms = max(0, int(round(s * 1000)))
         filt.append(f"[{i}:a]adelay={ms}|{ms}[d{i}]")
         labels.append(f"[d{i}]")
-    out = dest / "narration.m4a"
-    n = len(mp3s)
-    mix = "".join(labels) + f"amix=inputs={n}:normalize=0:dropout_transition=0[a]"
-    fc = ";".join(filt + [mix])
+
+    if n == 1:
+        # amix 생략(단일 입력 크래시 회피) → 지연만 주고 트랜스코드
+        fc = filt[0].replace("[d0]", "[a]")
+    else:
+        fc = ";".join(filt + ["".join(labels) +
+                              f"amix=inputs={n}:normalize=0:dropout_transition=0[a]"])
     try:
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *inputs,
                         "-filter_complex", fc, "-map", "[a]",
@@ -369,7 +408,10 @@ def tts_narration(lines, dest: Path, voice: str = "ko-KR-SunHiNeural") -> Path |
     except subprocess.CalledProcessError as e:  # noqa: BLE001
         print(f"[TTS] 믹스 실패({e}) — 내레이션 생략")
         return None
-    print(f"[TTS] 핵심 내레이션 {n}줄 합성({voice})")
+    if not _valid(out):
+        print("[TTS] 믹스 결과 비정상 — 내레이션 생략")
+        return None
+    print(f"[TTS] 핵심 내레이션 {n}/{len(norm)}줄 합성({voice})")
     return out
 
 
