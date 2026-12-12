@@ -171,8 +171,10 @@ def download(url: str, dest: Path):
     if not mp4.exists():
         subprocess.run([
             sys.executable, "-m", "yt_dlp",
-            # 최상 1080p(코덱 무관: VP9/AV1 포함) + 최상 오디오 → mp4 로 머지. mp4 코덱만 받던 것보다 선명.
-            "-f", "bv*[height<=1080]+ba/bv*[height<=1080]/b[height<=1080]/b",
+            # 최상 1080p + 최상 오디오 → mp4. AV1(av01) 제외: 유튜브 AV1 스트림이 간혹 깨져
+            #   libdav1d 디코드 에러로 렌더가 통째 실패함. VP9/H.264 우선, AV1만 있을 때만 폴백.
+            "-f", ("bv*[height<=1080][vcodec!*=av01]+ba/"
+                   "bv*[height<=1080]+ba/b[height<=1080]/b"),
             "--merge-output-format", "mp4", "--no-playlist",
             "--write-info-json", "--write-comments",
             "--extractor-args", "youtube:comment_sort=top;max_comments=60",
